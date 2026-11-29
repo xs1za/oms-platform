@@ -1,11 +1,18 @@
 """Генерация mock-отчёта по сменам и импорт QA-данных в OMS1, OMS2 и OMS5.
 
-Период обязателен во всех режимах: `--from` и `--to` принимают дату в формате
-YYYY-MM-DD, значения по умолчанию отсутствуют.
+Период обязателен для генерации отчёта и импорта смен OMS5: `--from` и `--to`
+принимают дату в формате YYYY-MM-DD. Для импорта только OMS1 или только OMS2 и
+для `--preview-only` даты не нужны: операторы и исполнители не зависят от
+периода смен, а предпросмотр определяет период по содержимому файла. Если
+передать даты в предпросмотре, файл дополнительно сверяется с указанным
+периодом.
 
     python generate_and_import.py --from 2026-11-01 --to 2026-11-30
     python generate_and_import.py --from 2026-11-01 --to 2026-11-30 --generate-only
     python generate_and_import.py --from 2026-11-01 --to 2026-11-30 --import-only
+    python generate_and_import.py --preview-only
+    python generate_and_import.py --from 2026-11-01 --to 2026-12-31 --import-only --skip-checks
+    python generate_and_import.py --from 2026-11-01 --to 2026-11-30 --import-only --extra-performers 10
 
 Импорт создаёт новый QA-набор под актуальную модель:
 
@@ -13,8 +20,11 @@ YYYY-MM-DD, значения по умолчанию отсутствуют.
   назначениями на `operator_software` и ролями. Штатный оператор не является
   исполнителем, поэтому `users.person_id=null`. `admin` создаёт seed OMS1;
 * OMS2 — 20 исполнителей (`QA-EMP-006` … `QA-EMP-025`, `QA-PERF-001` … `QA-PERF-020`)
-  с контактами, паспортами, ИНН, СНИЛС, адресами и периодами работы;
-* OMS5 — 70 клиентов и 780 смен ноября 2026. Исполнители в OMS5 не пишутся:
+  с контактами, паспортами, ИНН, СНИЛС, адресами и периодами работы. Флаг
+  `--extra-performers N` добавляет N исполнителей с индексами 21+ и
+  сгенерированными детерминированно именами (`QA-EMP-026` …);
+* OMS5 — 70 клиентов и смены за указанный период (780 для 2026-11-01..2026-11-30,
+  26 в день). Исполнители в OMS5 не пишутся:
   их создаёт consumer `people.performer.v1` из 20 событий
   `people.performer_profile.changed`, опубликованных outbox worker-ом OMS2.
 
@@ -28,10 +38,37 @@ YYYY-MM-DD, значения по умолчанию отсутствуют.
     PERSON_DATA_ENCRYPTION_KEY, PERSON_IDENTIFIER_HMAC_KEY
                              ключи OMS2 из oms2-secret, обязательны для OMS2
 
+Перед записью смен скрипт печатает первые и последние 3 строки файла отчёта,
+период, число строк и SHA256. Затем он требует ввести `IMPORT` в терминале —
+так же, как `reset_dev_data.py` требует `RESET`. Любой другой ответ, пустая
+строка или запуск без интерактивного терминала дают выход с кодом 3 до первого
+изменения в базах. Поэтому скрипт запускается файлом через
+`kubectl exec -it`, а не через `python -`: stdin нужен для подтверждения.
+Режим `--preview-only` печатает тот же предпросмотр и завершается без
+изменений в базах.
+
 Импорт идемпотентен: повторный прогон не создаёт дубликатов и возвращает
 `*_created=0`. Состояние (идентификаторы созданных записей) хранится в
 state-файле версии 3 и пишется атомарно. Персональные данные, пароли и номера
 документов в state-файл не попадают.
+
+Коды возврата:
+
+    0   импорт выполнен, проверки прошли
+    1   ошибка импорта, проекция не готова или проверки не прошли
+    3   импорт смен не подтверждён
+    4   импорт выполнен, ожидание проекции пройдено, но точные счётчики
+        не сравнивались (--skip-checks)
+
+`--skip-checks` нужен, когда в базах уже есть посторонние строки: проверки
+сравнивают точные значения (`shifts = 26 × дней`, `clients = 70`,
+`performers = 20`) и на накопленных данных падают, хотя импорт корректен.
+`--skip-wait` по-прежнему пропускает и ожидание проекции, и проверки.
+
+Ожидание проекции сверяет `person_id` набора `QA-EMP-%` из OMS2 с
+`person_event_inbox`, `person_consumer_state` и `performers` (включая
+`source_version`), а не общий `count(*)`. Без `OMS2_DATABASE_URL` остаётся
+только счётчик.
 
 OMS2 импортируется в образе `oms2` (Django ORM требует GDAL/GEOS), OMS1 — в
 образе `oms1` (нужен bcrypt). OMS5 использует psycopg и работает в обоих
@@ -42,6 +79,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import sys
@@ -109,6 +147,17 @@ BY_CITIES = [
 
 SHIFTS_PER_DAY = len(RF_CITIES) * 2 + len(BY_CITIES)
 
+# Колонки предпросмотра файла импорта: по ним оператор проверяет, что
+# импортируются ожидаемые смены, не читая весь CSV.
+PREVIEW_COLUMNS = [
+    "shift_key",
+    "store_external_id",
+    "city",
+    "country_code",
+    "starts_at_utc",
+    "ends_at_utc",
+]
+
 # (фамилия, имя, отчество, username, роль)
 OPERATORS = [
     ("Иванов", "Пётр", "Сергеевич", "qa.operator.1", "administrator"),
@@ -141,7 +190,49 @@ PERFORMERS = [
     ("Гусева", "Екатерина", "Владимировна", "F"),
 ]
 
+# Дополнительные исполнители (--extra-performers): индексы после 20.
+# Фамилии парами «мужская/женская», остальные части имени по полу.
+EXTRA_SURNAMES = [
+    ("Ковалёв", "Ковалёва"),
+    ("Лебедев", "Лебедева"),
+    ("Козлов", "Козлова"),
+    ("Нечаев", "Нечаева"),
+    ("Новиков", "Новикова"),
+    ("Егоров", "Егорова"),
+    ("Поляков", "Полякова"),
+    ("Соловьёв", "Соловьёва"),
+    ("Васильев", "Васильева"),
+    ("Зайцев", "Зайцева"),
+    ("Павлов", "Павлова"),
+    ("Семёнов", "Семёнова"),
+    ("Голубев", "Голубева"),
+    ("Виноградов", "Виноградова"),
+    ("Богданов", "Богданова"),
+    ("Воробьёв", "Воробьёва"),
+    ("Фёдоров", "Фёдорова"),
+    ("Михайлов", "Михайлова"),
+    ("Беляев", "Беляева"),
+    ("Тарасов", "Тарасова"),
+]
+EXTRA_MALE_FIRSTNAMES = [
+    "Артём", "Игорь", "Максим", "Денис", "Антон",
+    "Сергей", "Павел", "Кирилл", "Роман", "Олег",
+]
+EXTRA_FEMALE_FIRSTNAMES = [
+    "Алина", "Ирина", "Марина", "Оксана", "Татьяна",
+    "Юлия", "Вера", "Наталья", "Кристина", "Ольга",
+]
+EXTRA_MALE_PATRONYMICS = [
+    "Андреевич", "Викторович", "Олегович", "Дмитриевич", "Сергеевич",
+    "Павлович", "Игоревич", "Романович", "Петрович", "Максимович",
+]
+EXTRA_FEMALE_PATRONYMICS = [
+    "Андреевна", "Викторовна", "Олеговна", "Дмитриевна", "Сергеевна",
+    "Павловна", "Игоревна", "Романовна", "Петровна", "Максимовна",
+]
+
 # Стадии готовности по группам индексов 1-4, 5-8, 9-12, 13-16, 17-20.
+# Дополнительные исполнители продолжают цикл этих групп.
 STAGE_GROUPS = [
     {"stage": "PERFORMER_PROFILE", "medical": "none"},
     {"stage": "PERFORMER_DOCS_PENDING", "medical": "none"},
@@ -150,13 +241,6 @@ STAGE_GROUPS = [
     {"stage": "PERFORMER_READY_FOOD", "medical": "food"},
 ]
 
-EXPECTED_STAGE_COUNTS = {
-    "PERFORMER_PROFILE": 4,
-    "PERFORMER_DOCS_PENDING": 4,
-    "PERFORMER_READY_NON_MEDICAL": 4,
-    "PERFORMER_READY_NON_FOOD": 4,
-    "PERFORMER_READY_FOOD": 4,
-}
 
 VALIDATION_VERIFIED = "verified"
 VALIDATION_PENDING = "pending"
@@ -399,7 +483,12 @@ def expected_shift_count(start_date: date, end_date: date) -> int:
     return ((end_date - start_date).days + 1) * SHIFTS_PER_DAY
 
 
-def validate_report(path: Path, start_date: date, end_date: date) -> list[dict]:
+def validate_report(
+    path: Path,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[dict]:
+    """Проверяет файл; период сверяется, только если даты переданы."""
     try:
         handle = path.open(newline="", encoding="utf-8-sig")
     except FileNotFoundError:
@@ -433,7 +522,7 @@ def validate_report(path: Path, start_date: date, end_date: date) -> list[dict]:
             problems.append(
                 f"строк {len(rows)}, ожидается {expected} за период {actual_start}..{actual_end}"
             )
-        if actual_start != start_date or actual_end != end_date:
+        if start_date is not None and (actual_start != start_date or actual_end != end_date):
             problems.append(
                 f"период файла {actual_start}..{actual_end} "
                 f"не совпадает с запрошенным {start_date}..{end_date}"
@@ -442,6 +531,78 @@ def validate_report(path: Path, start_date: date, end_date: date) -> list[dict]:
     if problems:
         raise SystemExit("Отчёт не прошёл валидацию:\n- " + "\n- ".join(problems))
     return rows
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def report_period(rows: list[dict]) -> tuple[date, date]:
+    """Период по содержимому файла, без параметров вызова."""
+    starts = [
+        datetime.fromisoformat(row["starts_at_utc"].replace("Z", "+00:00")).date()
+        for row in rows
+    ]
+    return min(starts), max(starts)
+
+
+def print_report_preview(
+    path: Path,
+    rows: list[dict],
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> None:
+    """Показывает оператору, что именно будет импортировано из файла."""
+    if start_date is None or end_date is None:
+        start_date, end_date = report_period(rows)
+    unique_keys = len({row["shift_key"] for row in rows})
+    print("Проверка файла импорта:", flush=True)
+    print(f"  файл: {path}", flush=True)
+    print(
+        f"  период: {start_date}..{end_date}, строк: {len(rows)}, "
+        f"уникальных ключей: {unique_keys}",
+        flush=True,
+    )
+    print(f"  SHA256: {sha256_file(path)}", flush=True)
+    print("  первые 3 строки:", flush=True)
+    print("    " + " | ".join(PREVIEW_COLUMNS), flush=True)
+    for row in rows[:3]:
+        print("    " + " | ".join(str(row[column]) for column in PREVIEW_COLUMNS), flush=True)
+    if len(rows) > 3:
+        print("  последние 3 строки:", flush=True)
+        print("    " + " | ".join(PREVIEW_COLUMNS), flush=True)
+        for row in rows[-3:]:
+            print("    " + " | ".join(str(row[column]) for column in PREVIEW_COLUMNS), flush=True)
+    print("", flush=True)
+
+
+def confirm_report_import() -> None:
+    """Требует ввода IMPORT после предпросмотра файла.
+
+    Поведение совпадает с подтверждением RESET в reset_dev_data.py: точное
+    совпадение строки, иначе импорт отменяется. Без интерактивного терминала
+    подтверждение получить нельзя, поэтому такой запуск тоже завершается
+    кодом 3.
+    """
+    if sys.stdin is None or not sys.stdin.isatty():
+        print(
+            "Импорт отменён: нет интерактивного терминала. "
+            "Запустите скрипт файлом через kubectl exec -it и введите IMPORT.",
+            flush=True,
+        )
+        sys.exit(3)
+    try:
+        answer = input("Введите IMPORT для продолжения: ").strip()
+    except EOFError:
+        answer = ""
+    if answer != "IMPORT":
+        print("Импорт отменён: подтверждение не получено, изменения не выполнялись", flush=True)
+        sys.exit(3)
+    print("Импорт подтверждён вводом IMPORT", flush=True)
 
 
 def load_state(path: Path) -> dict:
@@ -550,9 +711,39 @@ def operator_personnel_number(index: int) -> str:
     return f"QA-OPS-{index:03d}"
 
 
+def performer_stage_group(index: int) -> int:
+    """Группа стадии; после 20 индексов цикл групп повторяется."""
+    return ((index - 1) // 4) % len(STAGE_GROUPS)
+
+
+def performer_identity(index: int) -> tuple[str, str, str, str]:
+    """ФИО и пол; для индексов после 20 имя генерируется детерминированно."""
+    if index <= len(PERFORMERS):
+        return PERFORMERS[index - 1]
+    number = index - len(PERFORMERS) - 1
+    male = number % 2 == 0
+    surname_male, surname_female = EXTRA_SURNAMES[number % len(EXTRA_SURNAMES)]
+    block = number // len(EXTRA_SURNAMES)
+    slot = (number // 2 + block) % len(EXTRA_MALE_FIRSTNAMES)
+    patronymic_slot = (number // 2 + 3 * block) % len(EXTRA_MALE_PATRONYMICS)
+    if male:
+        return (
+            surname_male,
+            EXTRA_MALE_FIRSTNAMES[slot],
+            EXTRA_MALE_PATRONYMICS[patronymic_slot],
+            "M",
+        )
+    return (
+        surname_female,
+        EXTRA_FEMALE_FIRSTNAMES[slot],
+        EXTRA_FEMALE_PATRONYMICS[patronymic_slot],
+        "F",
+    )
+
+
 def performer_index_plan(index: int) -> dict:
     """Распределение типа оформления, подтверждения, медкнижки и документов."""
-    group = (index - 1) // 4
+    group = performer_stage_group(index)
     offset = (index - 1) % 4
     stage = STAGE_GROUPS[group]
 
@@ -583,6 +774,27 @@ def performer_index_plan(index: int) -> dict:
         "passport_status": documents["passport"],
         "identifiers": documents["identifiers"],
         "work_search_addresses": 1 if index <= 10 else 2,
+    }
+
+
+def expected_performer_counts(total: int) -> dict:
+    """Ожидаемые счётчики OMS2 и OMS5 для набора из total исполнителей."""
+    plans = [performer_index_plan(index) for index in range(1, total + 1)]
+    stages: dict[str, int] = {}
+    for plan in plans:
+        stage = plan["expected_stage"]
+        stages[stage] = stages.get(stage, 0) + 1
+    return {
+        "persons": total,
+        "profiles": total,
+        "audit": total,
+        "work_periods": total,
+        "addresses": sum(1 + plan["work_search_addresses"] for plan in plans),
+        "contacts": 2 * total,
+        "documents": sum(1 for plan in plans if plan["passport_status"] is not None),
+        "identifiers": sum(len(plan["identifiers"]) for plan in plans),
+        "performers": total,
+        "stages": stages,
     }
 
 
@@ -664,7 +876,7 @@ def django_bootstrap(database_url: str) -> None:
     django.setup()
 
 
-def import_oms2(dsn: str, state: dict, state_path: Path) -> dict:
+def import_oms2(dsn: str, state: dict, state_path: Path, total: int) -> dict:
     django_bootstrap(dsn)
 
     from django.contrib.gis.geos import Point
@@ -703,11 +915,11 @@ def import_oms2(dsn: str, state: dict, state_path: Path) -> dict:
     }
     failures: list[str] = []
 
-    for index in range(1, len(PERFORMERS) + 1):
+    for index in range(1, total + 1):
         plan = performer_index_plan(index)
         personnel_number = plan["personnel_number"]
         external_id = plan["performer_external_id"]
-        surname, firstname, patronymic, gender = PERFORMERS[index - 1]
+        surname, firstname, patronymic, gender = performer_identity(index)
 
         try:
             with transaction.atomic():
@@ -1064,33 +1276,143 @@ def import_oms1(dsn: str, state: dict) -> dict:
     return counters
 
 
+EXPECTED_PROJECTION_SQL = """
+select e.person_id,
+       count(distinct i.event_id) as events,
+       max(i.aggregate_version) as inbox_version,
+       max(c.last_version) as state_version,
+       count(distinct p.id) filter (where p.merged_into_performer_id is null) as performers,
+       max(p.source_version) filter (where p.merged_into_performer_id is null) as performer_version
+from unnest(%s::bigint[]) as e(person_id)
+left join person_event_inbox i on i.aggregate_id = e.person_id
+left join person_consumer_state c on c.aggregate_id = e.person_id
+left join performers p on p.person_id = e.person_id
+group by e.person_id
+"""
+
+
+def expected_qa_persons(oms2_dsn: str) -> dict[int, str]:
+    """person_id -> personnel_number для QA-набора из OMS2."""
+    import psycopg
+
+    with psycopg.connect(psycopg_dsn(oms2_dsn)) as connection:
+        rows = connection.execute(
+            "select person_id, personnel_number from employees_performerworkperiod "
+            "where personnel_number like 'QA-EMP-%' order by personnel_number"
+        ).fetchall()
+    return {int(person_id): number for person_id, number in rows}
+
+
+def unpublished_outbox_count(oms2_dsn: str) -> int:
+    import psycopg
+
+    with psycopg.connect(psycopg_dsn(oms2_dsn)) as connection:
+        return connection.execute(
+            "select count(*) from employees_integrationoutbox where published_at is null"
+        ).fetchone()[0]
+
+
+def _short(items: list[str], limit: int = 5) -> str:
+    if len(items) <= limit:
+        return ", ".join(items)
+    return ", ".join(items[:limit]) + f" и ещё {len(items) - limit}"
+
+
+def projection_issues(expected: dict[int, str], rows: list[tuple]) -> list[str]:
+    """Сверяет ожидаемые person_id с inbox, consumer state и performers."""
+    by_person = {int(row[0]): row for row in rows}
+    missing_events: list[str] = []
+    missing_performer: list[str] = []
+    version_mismatch: list[str] = []
+
+    for person_id, personnel_number in expected.items():
+        row = by_person.get(person_id)
+        if row is None or row[1] == 0:
+            missing_events.append(personnel_number)
+            continue
+        if row[4] == 0:
+            missing_performer.append(personnel_number)
+            continue
+        inbox_version, state_version, performer_version = row[2], row[3], row[5]
+        if (
+            inbox_version is None
+            or state_version is None
+            or performer_version is None
+            or inbox_version != state_version
+            or inbox_version != performer_version
+        ):
+            version_mismatch.append(
+                f"{personnel_number} (inbox={inbox_version}, "
+                f"state={state_version}, performer={performer_version})"
+            )
+
+    issues: list[str] = []
+    if missing_events:
+        issues.append(
+            f"нет событий в person_event_inbox: {_short(missing_events)}"
+        )
+    if missing_performer:
+        issues.append(f"нет строки performers: {_short(missing_performer)}")
+    if version_mismatch:
+        issues.append(f"версии проекции не совпадают: {_short(version_mismatch)}")
+    return issues
+
+
+def projection_problems(oms2_dsn: str, oms5_dsn: str) -> list[str]:
+    """Точная проверка проекции по person_id из OMS2, inbox и performers."""
+    import psycopg
+
+    expected = expected_qa_persons(oms2_dsn)
+    if not expected:
+        return ["в OMS2 нет периодов работы QA-EMP-%: нечего сверять с проекцией"]
+
+    problems: list[str] = []
+    unpublished = unpublished_outbox_count(oms2_dsn)
+    if unpublished:
+        problems.append(f"неопубликованных событий OMS2: {unpublished}")
+
+    with psycopg.connect(oms5_dsn) as connection:
+        rows = connection.execute(EXPECTED_PROJECTION_SQL, (list(expected),)).fetchall()
+
+    problems.extend(projection_issues(expected, rows))
+    return problems
+
+
 def wait_for_projection(
     oms5_dsn: str,
     oms2_dsn: str | None,
     timeout: float,
+    expected_performers: int = 20,
 ) -> bool:
     import psycopg
 
     deadline = time.monotonic() + timeout
+    problems: list[str] = []
     performers = 0
-    unpublished = None
     while time.monotonic() < deadline:
-        with psycopg.connect(oms5_dsn) as connection:
-            performers = connection.execute("select count(*) from performers").fetchone()[0]
-        if oms2_dsn:
-            with psycopg.connect(psycopg_dsn(oms2_dsn)) as connection:
-                unpublished = connection.execute(
-                    "select count(*) from employees_integrationoutbox where published_at is null"
-                ).fetchone()[0]
-        if performers >= 20 and unpublished in (None, 0):
+        try:
+            if oms2_dsn:
+                problems = projection_problems(oms2_dsn, oms5_dsn)
+            else:
+                # Без OMS2 нельзя сопоставить person_id: остаётся только счётчик.
+                with psycopg.connect(oms5_dsn) as connection:
+                    performers = connection.execute("select count(*) from performers").fetchone()[0]
+                problems = (
+                    []
+                    if performers >= expected_performers
+                    else [f"performers={performers}, ожидается не меньше {expected_performers}"]
+                )
+        except Exception as error:  # noqa: BLE001 - ждём, пока сервисы поднимутся
+            problems = [f"ошибка проверки проекции: {type(error).__name__}: {error}"]
+        if not problems:
             return True
         time.sleep(2)
 
-    print(
-        f"Проекция не готова: performers={performers}, "
-        f"неопубликованных событий OMS2={unpublished}",
-        flush=True,
-    )
+    print("Проекция не готова:", flush=True)
+    if not problems:
+        problems = [f"performers={performers}"]
+    for problem in problems:
+        print(f"  - {problem}", flush=True)
     print("Если проекция не появилась:", flush=True)
     print("  1. проверить employees_integrationoutbox в OMS2: published_at заполнен;", flush=True)
     print("  2. проверить person_event_inbox и person_consumer_state в OMS5;", flush=True)
@@ -1099,9 +1421,16 @@ def wait_for_projection(
     return False
 
 
-def run_checks(oms1_dsn: str | None, oms2_dsn: str | None, oms5_dsn: str | None) -> bool:
+def run_checks(
+    oms1_dsn: str | None,
+    oms2_dsn: str | None,
+    oms5_dsn: str | None,
+    expected_shifts: int,
+    performer_total: int = 20,
+) -> bool:
     import psycopg
 
+    expected = expected_performer_counts(performer_total)
     failures: list[str] = []
     connections: dict[str, object] = {}
 
@@ -1150,33 +1479,46 @@ def run_checks(oms1_dsn: str | None, oms2_dsn: str | None, oms5_dsn: str | None)
 
         if oms2_dsn:
             print("Проверки OMS2:", flush=True)
-            compare(oms2_dsn, "персоны", "select count(*) from employees_employeepersinfo", 20)
-            compare(oms2_dsn, "профили", "select count(*) from employees_performerprofile", 20)
+            compare(oms2_dsn, "персоны", "select count(*) from employees_employeepersinfo", expected["persons"])
+            compare(oms2_dsn, "профили", "select count(*) from employees_performerprofile", expected["profiles"])
             compare(
                 oms2_dsn,
                 "аудит типа оформления",
                 "select count(*) from employees_performerengagementtypechange",
-                20,
+                expected["audit"],
             )
-            compare(oms2_dsn, "периоды работы", "select count(*) from employees_performerworkperiod", 20)
-            compare(oms2_dsn, "адреса", "select count(*) from employees_personaddress", 50)
-            compare(oms2_dsn, "контакты", "select count(*) from employees_personcontact", 40)
+            compare(
+                oms2_dsn,
+                "периоды работы",
+                "select count(*) from employees_performerworkperiod",
+                expected["work_periods"],
+            )
+            compare(oms2_dsn, "адреса", "select count(*) from employees_personaddress", expected["addresses"])
+            compare(oms2_dsn, "контакты", "select count(*) from employees_personcontact", expected["contacts"])
             compare(
                 oms2_dsn,
                 "паспорта",
                 "select count(*) from employees_persondocument where document_type = 'passport'",
-                16,
+                expected["documents"],
             )
-            compare(oms2_dsn, "идентификаторы", "select count(*) from employees_personidentifier", 28)
+            compare(
+                oms2_dsn,
+                "идентификаторы",
+                "select count(*) from employees_personidentifier",
+                expected["identifiers"],
+            )
             compare(oms2_dsn, "нет employees_employmentepisode", "select to_regclass('employees_employmentepisode')::text", None)
             compare(oms2_dsn, "нет employees_positionassignment", "select to_regclass('employees_positionassignment')::text", None)
             compare(oms2_dsn, "нет employees_externalmembership", "select to_regclass('employees_externalmembership')::text", None)
-            compare(
-                oms2_dsn,
-                "неопубликованные события OMS2",
-                "select count(*) from employees_integrationoutbox where published_at is null",
-                0,
-            )
+            if oms5_dsn:
+                # Без OMS5 скрипт не ждёт проекцию, поэтому публикация outbox
+                # может ещё идти; проверять её в этом режиме нельзя.
+                compare(
+                    oms2_dsn,
+                    "неопубликованные события OMS2",
+                    "select count(*) from employees_integrationoutbox where published_at is null",
+                    0,
+                )
             compare(
                 oms2_dsn,
                 "операторы в OMS2",
@@ -1187,11 +1529,14 @@ def run_checks(oms1_dsn: str | None, oms2_dsn: str | None, oms5_dsn: str | None)
                 "select funnel_stage, count(*) from employees_performerprofile group by 1 order by 1"
             ).fetchall()
             actual_stages = {stage: count for stage, count in rows}
-            if actual_stages == EXPECTED_STAGE_COUNTS:
+            if actual_stages == expected["stages"]:
                 print(f"  [ok] стадии воронки: {actual_stages}", flush=True)
             else:
                 failures.append("стадии воронки")
-                print(f"  [fail] стадии воронки: {actual_stages}, ожидается {EXPECTED_STAGE_COUNTS}", flush=True)
+                print(
+                    f"  [fail] стадии воронки: {actual_stages}, ожидается {expected['stages']}",
+                    flush=True,
+                )
             compare(
                 oms2_dsn,
                 "дубликаты фактов смен",
@@ -1203,8 +1548,8 @@ def run_checks(oms1_dsn: str | None, oms2_dsn: str | None, oms5_dsn: str | None)
         if oms5_dsn:
             print("Проверки OMS5:", flush=True)
             compare(oms5_dsn, "клиенты", "select count(*) from clients", 70)
-            compare(oms5_dsn, "смены", "select count(*) from shifts", 780)
-            compare(oms5_dsn, "исполнители", "select count(*) from performers", 20)
+            compare(oms5_dsn, "смены", "select count(*) from shifts", expected_shifts)
+            compare(oms5_dsn, "исполнители", "select count(*) from performers", expected["performers"])
             compare(
                 oms5_dsn,
                 "исполнители без типа оформления",
@@ -1237,8 +1582,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="QA: генерация отчёта и импорт QA-данных")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
-    parser.add_argument("--from", dest="date_from", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
-    parser.add_argument("--to", dest="date_to", type=date.fromisoformat, required=True, metavar="YYYY-MM-DD")
+    parser.add_argument(
+        "--from",
+        dest="date_from",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="начало периода; обязательно для генерации и импорта OMS5, для OMS1/OMS2 и --preview-only не нужно",
+    )
+    parser.add_argument(
+        "--to",
+        dest="date_to",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="конец периода; обязателен для генерации и импорта OMS5, для OMS1/OMS2 и --preview-only не нужен",
+    )
     parser.add_argument("--generate-only", action="store_true")
     parser.add_argument("--import-only", action="store_true")
     parser.add_argument(
@@ -1246,16 +1603,55 @@ def main() -> None:
         action="store_true",
         help="не ждать проекцию и не выполнять проверки (диагностика промежуточного состояния)",
     )
+    parser.add_argument(
+        "--skip-checks",
+        action="store_true",
+        help="ждать проекцию, но не сравнивать точные счётчики; код возврата 4",
+    )
+    parser.add_argument(
+        "--preview-only",
+        action="store_true",
+        help="показать период и первые/последние строки файла; --from/--to необязательны",
+    )
+    parser.add_argument(
+        "--extra-performers",
+        type=int,
+        default=0,
+        metavar="N",
+        help="добавить N исполнителей после QA-PERF-020 (0..79); по умолчанию 0",
+    )
     parser.add_argument("--wait-seconds", type=float, default=120.0, help="таймаут ожидания проекции")
     args = parser.parse_args()
 
-    if args.date_from > args.date_to:
-        raise SystemExit("Дата начала периода позже даты окончания")
+    if args.preview_only:
+        # Предпросмотр ничего не пишет, поэтому период берётся из файла.
+        # Если даты всё же указаны, они работают как дополнительная проверка.
+        if (args.date_from is None) != (args.date_to is None):
+            raise SystemExit(
+                "Для --preview-only укажите --from и --to вместе или не указывайте оба"
+            )
+        if args.date_from is not None and args.date_from > args.date_to:
+            raise SystemExit("Дата начала периода позже даты окончания")
+        rows = validate_report(args.report, args.date_from, args.date_to)
+        print_report_preview(args.report, rows, args.date_from, args.date_to)
+        return
+
+    if not 0 <= args.extra_performers <= 79:
+        raise SystemExit("--extra-performers принимает значение от 0 до 79")
+    performer_total = len(PERFORMERS) + args.extra_performers
 
     state = load_state(args.state)
     oms1_dsn = os.environ.get("OMS1_DATABASE_URL")
     oms2_dsn = os.environ.get("OMS2_DATABASE_URL")
     oms5_dsn = os.environ.get("OMS5_DATABASE_URL")
+
+    if args.date_from is None or args.date_to is None:
+        if not args.import_only:
+            raise SystemExit("Для генерации обязательны --from и --to")
+        if oms5_dsn:
+            raise SystemExit("Для импорта смен OMS5 обязательны --from и --to")
+    elif args.date_from > args.date_to:
+        raise SystemExit("Дата начала периода позже даты окончания")
 
     if not args.import_only:
         count = write_report(args.report, args.date_from, args.date_to)
@@ -1268,7 +1664,7 @@ def main() -> None:
             f"[2/6] Отчёт проверен: {len(rows)} смен "
             f"({args.date_from}..{args.date_to}), дублей нет"
         )
-    elif oms5_dsn or oms2_dsn:
+    elif oms5_dsn:
         rows = validate_report(args.report, args.date_from, args.date_to)
         print(
             f"[2/6] Отчёт проверен: {len(rows)} смен "
@@ -1282,6 +1678,12 @@ def main() -> None:
         save_state(args.state, state)
         return
 
+    if oms5_dsn:
+        # Смены пишутся из файла, поэтому оператор подтверждает именно его
+        # содержимое до первого изменения в базах.
+        print_report_preview(args.report, rows, args.date_from, args.date_to)
+        confirm_report_import()
+
     counters: dict[str, object] = {}
 
     if oms1_dsn:
@@ -1292,7 +1694,12 @@ def main() -> None:
         print("[3/6] OMS1 пропущен: не задан OMS1_DATABASE_URL")
 
     if oms2_dsn:
-        counters["oms2"] = import_oms2(require_env("OMS2_DATABASE_URL"), state, args.state)
+        counters["oms2"] = import_oms2(
+            require_env("OMS2_DATABASE_URL"),
+            state,
+            args.state,
+            performer_total,
+        )
         save_state(args.state, state)
         print("[4/6] OMS2: исполнители импортированы")
     else:
@@ -1306,6 +1713,7 @@ def main() -> None:
         print("[5/6] OMS5 пропущен: не задан OMS5_DATABASE_URL")
 
     checks_ok = True
+    checks_skipped = False
     if args.skip_wait:
         print("[6/6] Ожидание проекции и проверки пропущены (--skip-wait)")
     else:
@@ -1314,13 +1722,36 @@ def main() -> None:
                 require_env("OMS5_DATABASE_URL"),
                 oms2_dsn,
                 args.wait_seconds,
+                performer_total,
             )
             print(
                 f"[6/6] Проекция performers: {'готова' if projection_ok else 'не готова'}",
                 flush=True,
             )
             checks_ok = projection_ok
-        checks_ok = run_checks(oms1_dsn, oms2_dsn, oms5_dsn) and checks_ok
+        if args.skip_checks:
+            checks_skipped = True
+            print(
+                "[6/6] Проверки пропущены (--skip-checks): "
+                "сверьте данные SQL по естественным ключам",
+                flush=True,
+            )
+        else:
+            expected_shifts = (
+                expected_shift_count(args.date_from, args.date_to)
+                if args.date_from is not None and args.date_to is not None
+                else 0
+            )
+            checks_ok = (
+                run_checks(
+                    oms1_dsn,
+                    oms2_dsn,
+                    oms5_dsn,
+                    expected_shifts,
+                    performer_total,
+                )
+                and checks_ok
+            )
 
     print("[6/6] Импорт завершён")
     for service, values in counters.items():
@@ -1328,6 +1759,9 @@ def main() -> None:
 
     if not checks_ok:
         sys.exit(1)
+    if checks_skipped:
+        print("[6/6] Код возврата 4: импорт выполнен, точные проверки пропущены")
+        sys.exit(4)
 
 
 if __name__ == "__main__":

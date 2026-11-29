@@ -45,12 +45,15 @@ metadata:
   name: rabbitmq
   namespace: oms
 spec:
+  type: NodePort
   selector:
     app: rabbitmq
   ports:
     - name: amqp
       port: 5672
       targetPort: 5672
+      nodePort: 32124
     - name: management
       port: 15672
       targetPort: 15672
+      nodePort: 31252

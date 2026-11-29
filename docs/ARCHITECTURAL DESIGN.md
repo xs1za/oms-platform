@@ -1,8 +1,8 @@
-# Проектирование OMS Microservices
+# Проектирование OMS microservices
 
 Документ фиксирует актуальную целевую структуру проекта после перехода на multi-repo подход и выделения общей platform-зоны.
 
-## Рабочая Среда
+## Рабочая среда
 
 - Рабочий каталог: `D:/ProjectsDocker/extrawork`
 - ОС: Windows 11 PRO
@@ -10,9 +10,9 @@
 - Python: 3.11
 - Docker Desktop: 28.5.2
 - Kubernetes: локальный kind-кластер `oms-cluster`
-- Ingress host: `oms.local`
+- Gateway host: `oms.local`
 
-## Целевая Модель Репозиториев
+## Целевая модель репозиториев
 
 Выбран вариант `Multi-Repo`.
 
@@ -27,7 +27,7 @@
 
 Текущий workspace `extrawork` используется как интеграционная сборка перед разносом по отдельным GitHub repositories.
 
-## Текущая Структура Workspace
+## Текущая структура workspace
 
 ```text
 extrawork/
@@ -45,7 +45,7 @@ extrawork/
   .gitignore
 ```
 
-## Platform Зона
+## Platform зона
 
 Папка `platform/` содержит общие артефакты, которые должны перейти в repository `oms-platform`.
 
@@ -63,7 +63,8 @@ platform/docs/
 - `kind-cluster.yaml` - конфигурация kind-кластера.
 - `namespace.yaml` - namespace `oms`.
 - `kafka-dev.yaml` - single-node Kafka для локальной разработки.
-- `ingress.yaml` - ingress routing `/oms1`-`/oms5` через `oms.local`.
+- `mailhog.yaml` - dev SMTP-сервер MailHog для писем OMS4.
+- `gateway/` - Gateway API: `GatewayClass`, `Gateway`, `HTTPRoute` для `/oms1`-`/oms5` и инфраструктурных UI через `oms.local`.
 
 ### `platform/contracts/`
 
@@ -90,7 +91,7 @@ platform/docs/
 
 ## Микросервисы
 
-### OMS1 Auth Service
+### OMS1 auth service
 
 Назначение:
 
@@ -109,7 +110,7 @@ platform/docs/
 - `GET /health/live`
 - `GET /health/ready`
 
-### OMS2 Employee Service
+### OMS2 employee service
 
 Назначение:
 
@@ -134,7 +135,7 @@ platform/docs/
 - `GET /health/live/`
 - `GET /health/ready/`
 
-### OMS3 Report Service
+### OMS3 report service
 
 Назначение:
 
@@ -155,7 +156,7 @@ platform/docs/
 - `GET /health/ready`
 - `GET /health/ready/`
 
-### OMS4 Notification Service
+### OMS4 notification service
 
 Назначение:
 
@@ -176,7 +177,7 @@ platform/docs/
 - `GET /health/ready`
 - `GET /health/ready/`
 
-### OMS5 Operations Service
+### OMS5 operations service
 
 Назначение:
 
@@ -206,7 +207,7 @@ platform/docs/
 - `GET /health/ready`
 - `GET /health/ready/`
 
-## Удаленный Legacy Django
+## Удаленный legacy Django
 
 Старый Django-монолит из корня workspace удален:
 
@@ -222,7 +223,7 @@ platform/docs/
 
 Причина: старый проект уже есть в отдельном GitHub repository. Связь с ним в текущем workspace разорвана полностью. При необходимости он восстанавливается из старого repository отдельно.
 
-## Runtime Data
+## Runtime data
 
 Runtime-данные СУБД не хранятся в Git.
 
@@ -262,7 +263,7 @@ Mount в Postgres pod:
 kubectl -n oms get pvc oms2-postgres-data
 ```
 
-## Отказ От In-Memory Хранилищ
+## Отказ от in-memory хранилищ
 
 Архитектурное решение: все бизнес-значимые состояния сервисов должны храниться в постоянном хранилище с миграциями. In-memory структуры допустимы только для локального cache/derived state, потеря которого не влияет на корректность бизнес-сценариев.
 
@@ -290,14 +291,14 @@ kubectl -n oms get pvc oms2-postgres-data
 - межсервисная интеграция идет через HTTP API и Kafka/RabbitMQ;
 - миграции запускаются отдельно для каждого сервиса в рамках его deployment lifecycle.
 
-### Уже Реализовано
+### Уже реализовано
 
 - `OMS2` уже использует PostgreSQL/PostGIS и Django migrations для employee/master data.
 - `OMS4` уже использует RabbitMQ-backed lightweight email worker для команд отправки email; это не заменяет постоянное хранилище templates и delivery statuses.
 
-### Актуальные Задачи
+### Актуальные задачи
 
-#### OMS1: Перенести Пользователей И Сервисных Клиентов В PostgreSQL
+#### OMS1: Перенести пользователей и сервисных клиентов в PostgreSQL
 
 Заменить словари `users` и `service_clients` в `OMS1` на постоянное хранилище. Добавить таблицы пользователей и сервисных клиентов, хранить пароли и service secrets только в виде hash, добавить миграции и seed-данные для `admin`, `OMS2`, `OMS3`, `OMS4`, `OMS5`.
 
@@ -307,7 +308,7 @@ kubectl -n oms get pvc oms2-postgres-data
 - `OMS2`, `OMS3`, `OMS4`, `OMS5` как service clients;
 - `platform` для env/k8s/contract/docs обновлений.
 
-#### OMS3: Перенести Статусы `ReportTask` В PostgreSQL
+#### OMS3: Перенести статусы `ReportTask` в PostgreSQL
 
 Заменить `report_tasks: dict` на таблицу `report_tasks` с жизненным циклом задачи: `queued`, `running`, `completed`, `failed`, `cancelled`, `expired`. Сохранять параметры запроса, progress, status URL, report ID, ссылку/metadata результата, ошибку, timestamps и TTL. Обновить endpoints создания, получения статуса, отмены и скачивания отчета.
 
@@ -318,7 +319,7 @@ kubectl -n oms get pvc oms2-postgres-data
 - Kafka остается для событий жизненного цикла отчета;
 - RabbitMQ-backed report worker из backlog OMS3 проектируется отдельно и должен работать с тем же persistent `ReportTask` state.
 
-#### OMS4: Добавить Persistent Templates И Delivery Statuses
+#### OMS4: Добавить persistent templates и delivery statuses
 
 Добавить PostgreSQL-хранилище для notification/email templates и статусов доставки. Хранить template code, channel, subject/body, version, active flag, timestamps. Для delivery records хранить notification ID, recipient, channel, payload/template variables, статус `queued/sent/failed/retry/dlq`, retry count, error message, correlation ID и timestamps.
 
@@ -329,7 +330,7 @@ kubectl -n oms get pvc oms2-postgres-data
 - Kafka `notification.email_status` остается integration event, но не является source of truth;
 - текущий RabbitMQ worker не считается реализацией persistent storage и остается частью transport/processing layer.
 
-#### OMS5: Перенести Операционное Состояние В PostgreSQL
+#### OMS5: Перенести операционное состояние в PostgreSQL
 
 Заменить in-memory структуры `clients`, `performers`, `performers_by_employee_id`, `shifts`, `shift_status_history`, `offer_campaigns`, `shift_offers`, `offer_views`, `assignments`, `timesheets` на таблицы PostgreSQL с миграциями. Сохранить текущие API-сценарии и доменные события.
 
@@ -345,7 +346,7 @@ kubectl -n oms get pvc oms2-postgres-data
 - `assignments`;
 - `timesheets`.
 
-#### OMS5: Реализовать Транзакционный `first accepted wins`
+#### OMS5: Реализовать транзакционный `first accepted wins`
 
 Перенести acceptance flow из process-local `state_lock` на транзакцию PostgreSQL. Внутри транзакции заблокировать смену или offer через row-level lock, проверить доступность смены, создать assignment, пометить winning offer, перевести остальные активные offers в `lost`, обновить статус смены и записать history item. При конкурентном принятии возвращать корректный `409 Conflict`.
 
@@ -356,7 +357,7 @@ kubectl -n oms get pvc oms2-postgres-data
 - история статусов и события Kafka соответствуют фактически выигравшему offer;
 - поведение не зависит от количества replicas `OMS5`.
 
-#### Platform: Стандартизировать PostgreSQL И Миграции Для OMS-Сервисов
+#### Platform: Стандартизировать PostgreSQL и миграции для OMS-Сервисов
 
 Зафиксировать единый стандарт подключения к PostgreSQL для FastAPI-сервисов, миграции через Alembic, env-переменные, k8s Secret/ConfigMap, порядок запуска миграций в local/dev/prod и rollback-подход. Для `OMS2` оставить Django migrations как уже реализованный механизм.
 
@@ -367,7 +368,7 @@ kubectl -n oms get pvc oms2-postgres-data
 - описать backup/restore policy для production-like окружения;
 - обновить README и runbook после появления новых DB dependencies.
 
-## OpenAPI И Postman
+## OpenAPI и Postman
 
 OpenAPI является source of truth:
 
@@ -399,7 +400,8 @@ python -m json.tool platform/contracts/postman_oms_microservices_collection.json
 Общая Swagger UI страница запускается отдельным контейнером:
 
 ```powershell
-docker run --rm `
+docker rm -f oms-swagger-ui 2>$null
+docker run -d --rm `
   --name oms-swagger-ui `
   -p 8088:8080 `
   -e SWAGGER_JSON=/spec/platform/contracts/openapi_oms_microservices.json `
@@ -410,12 +412,14 @@ docker run --rm `
 Открывать:
 
 ```text
-http://localhost:8088
+http://localhost:8088/
 ```
+
+Проверка и troubleshooting: `platform/docs/SWAGGER_UPDATE_GUIDE.md`.
 
 Для этого контейнера не используется `/docs`. URL `/docs` относится только к встроенной документации FastAPI-сервисов, если конкретный сервис запущен напрямую или через `kubectl port-forward`.
 
-## Kubernetes Локальный Запуск
+## Kubernetes локальный запуск
 
 Базовая последовательность:
 
@@ -430,7 +434,7 @@ kubectl apply -f OMS2/k8s/
 kubectl apply -f OMS3/k8s/
 kubectl apply -f OMS4/k8s/
 kubectl apply -f OMS5/k8s/
-kubectl apply -f platform/k8s/ingress.yaml
+kubectl apply -f platform/k8s/gateway/
 ```
 
 Проверка:
@@ -443,7 +447,7 @@ curl http://oms.local/oms4/health/ready
 curl http://oms.local/oms5/health/ready
 ```
 
-## API Versioning
+## API versioning
 
 Правила версионирования API и коммитов описаны в:
 
@@ -451,7 +455,7 @@ curl http://oms.local/oms5/health/ready
 platform/docs/API_VERSIONING_AND_REPO_COMMITS.md
 ```
 
-## Kafka Sequence Diagram
+## Kafka sequence diagram
 
 Диаграмма межсервисного взаимодействия через Kafka находится в файле:
 
@@ -471,7 +475,7 @@ platform/docs/kafka_interservice_sequence.puml
 - operations domain events OMS5;
 - performer funnel facts `operations.performer.v1` from OMS5 to OMS2.
 
-## Kafka Event Model
+## Kafka event model
 
 Kafka хранит события как durable event log в пределах настроенной retention policy и используется для domain/integration events, а не как классическая очередь задач.
 
@@ -510,7 +514,7 @@ Kafka не должна использоваться как универсаль
 - Kafka - domain/integration events.
 - RabbitMQ + lightweight workers - commands, jobs, retries, DLQ, background workers.
 
-## Отдельная Очередь Команд Для MVP
+## Отдельная очередь команд для MVP
 
 Текущий учебный проект развивается как `OMSx + platform` с целью довести систему до MVP, опубликовать ее в production-like окружение и проверить бизнес-гипотезу. Поэтому решение по очередям должно быть не только учебным, но и пригодным для дальнейшего развития без полной переделки архитектуры.
 
@@ -522,7 +526,7 @@ Kafka не должна использоваться как универсаль
 
 Причина: преждевременное усложнение worker-механизма увеличит операционную сложность MVP. При этом архитектурно мы уже отделяем события `что произошло` от команд `сделай работу`, а для команд выбран RabbitMQ как shared command queue.
 
-### Когда Kafka Достаточно
+### Когда Kafka достаточно
 
 Kafka достаточно для MVP, если сообщения являются фактами:
 
@@ -534,7 +538,7 @@ Kafka достаточно для MVP, если сообщения являют�
 
 Потребители таких событий могут быть независимыми. Одно событие может читать OMS3 для отчетности, OMS4 для уведомлений и OMS5 для операционной аналитики через разные consumer groups.
 
-### Когда Нужна Отдельная Очередь
+### Когда нужна отдельная очередь
 
 Отдельная command/task queue нужна, если появляются задачи вида `сделай работу`, а не `что-то произошло`:
 
@@ -547,7 +551,7 @@ Kafka достаточно для MVP, если сообщения являют�
 
 В этих случаях Kafka можно оставить для публикации итоговых событий, например `report.completed` или `notification.email_status`, но саму команду нужно выполнять через RabbitMQ и lightweight worker.
 
-### Сравнение Вариантов
+### Сравнение вариантов
 
 | Вариант                        | Плюсы                                                                                                                                               | Минусы                                                                                                                           | Когда Выбирать                                                                          |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -557,7 +561,7 @@ Kafka достаточно для MVP, если сообщения являют�
 | Celery + RabbitMQ              | Готовые retry, countdown, scheduling patterns; привычная модель tasks/workers                                                                       | Celery добавляет свой runtime и discipline: идемпотентность задач, сериализация, версии task signatures; не выбран для MVP       | Возможный future option, если lightweight workers станут сложными                       |
 | Собственный worker без broker  | Минимум зависимостей; можно начать с polling по БД                                                                                                  | Риск самописной очереди; сложнее retry, locks, visibility timeout, DLQ; быстро становится техническим долгом                     | Только для очень простых задач или временного решения                                   |
 
-### Рекомендация Для Развития Проекта
+### Рекомендация для развития проекта
 
 Для MVP RabbitMQ используется как shared platform component там, где уже есть command/job сценарии:
 
@@ -581,13 +585,13 @@ Kafka достаточно для MVP, если сообщения являют�
 - `MINOR` - backward-compatible добавления endpoints или необязательных полей.
 - `MAJOR` - breaking changes.
 
-## Проверки После Изменений
+## Проверки после изменений
 
 ```powershell
 python -m compileall -q platform/scripts OMS1 OMS2 OMS3 OMS4 OMS5
 python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
 python -m json.tool platform/contracts/postman_oms_microservices_collection.json > $null
-kubectl apply --dry-run=client -f platform/k8s/namespace.yaml -f platform/k8s/kafka-dev.yaml -f platform/k8s/ingress.yaml -f OMS1/k8s -f OMS2/k8s -f OMS3/k8s -f OMS4/k8s -f OMS5/k8s
+kubectl apply --dry-run=client -f platform/k8s/namespace.yaml -f platform/k8s/kafka-dev.yaml -f platform/k8s/gateway/ -f OMS1/k8s -f OMS2/k8s -f OMS3/k8s -f OMS4/k8s -f OMS5/k8s
 ```
 
 Важно: `platform/k8s/kind-cluster.yaml` проверяется командой `kind create cluster --config`, а не `kubectl apply`, потому что это конфигурация kind, а не Kubernetes manifest.
