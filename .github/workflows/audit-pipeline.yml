@@ -39,13 +39,16 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
-      - uses: azure/setup-kubectl@v4
-      - run: |
-          kubectl apply --dry-run=client --validate=false -f k8s/kafka-dev.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/opensearch-dev.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/opensearch-dashboards.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/opensearch-init.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/audit-consumer.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/audit-consumer-e2e.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/prometheus.yaml
-          kubectl apply --dry-run=client --validate=false -f k8s/production/audit-pipeline.yaml
+      - name: Validate Kubernetes manifests
+        uses: docker://ghcr.io/yannh/kubeconform:latest
+        with:
+          args: >-
+            -strict -summary -ignore-missing-schemas
+            k8s/kafka-dev.yaml
+            k8s/opensearch-dev.yaml
+            k8s/opensearch-dashboards.yaml
+            k8s/opensearch-init.yaml
+            k8s/audit-consumer.yaml
+            k8s/audit-consumer-e2e.yaml
+            k8s/prometheus.yaml
+            k8s/production/audit-pipeline.yaml
