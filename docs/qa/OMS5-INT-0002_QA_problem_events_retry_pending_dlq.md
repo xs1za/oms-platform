@@ -1,4 +1,4 @@
-# [OMS5-INT-0002] QA: Retry, Pending И DLQ Для Ошибок Обработки Kafka-Событий Смен
+# [OMS5-INT-0002] QA: Retry, pending и DLQ для ошибок обработки Kafka-Событий смен
 
 ## Назначение
 
@@ -6,7 +6,7 @@
 
 Цель: убедиться, что ошибки обработки Kafka-событий смен сохраняются в `problem_events`, технические ошибки проходят RabbitMQ DLX/TTL retry, бизнес-ошибки доступны операционному отделу, ошибки контракта переводятся в `dlq`, а события можно направлять на ручную повторную обработку.
 
-## Проверяемая Функциональность
+## Проверяемая функциональность
 
 - `problem_events`.
 - RabbitMQ DLX/TTL retry queues.
@@ -18,7 +18,7 @@
 - Идемпотентность.
 - Порядок reprocess по одной смене через `source_partition` и `source_offset`.
 
-## Настройка Тестового Стенда
+## Настройка тестового стенда
 
 На тестовом стенде должны быть запущены:
 
@@ -61,7 +61,7 @@ PROBLEM_EVENTS_REPROCESS_QUEUE=problem-events.reprocess
 PROBLEM_EVENTS_MANUAL_REPROCESS_QUEUE=problem-events.reprocess.manual
 ```
 
-## Создание RabbitMQ Очередей На Тестовом Контуре
+## Создание RabbitMQ очередей на тестовом контуре
 
 Очереди создаются автоматически приложением при запуске problem event worker или при первой ошибке/reprocess.
 
@@ -118,7 +118,7 @@ problem-events.reprocess.manual
 
 RabbitMQ delayed message exchange plugin не используется.
 
-## Настройка Production
+## Настройка production
 
 На production должны быть запущены:
 
@@ -143,7 +143,7 @@ Production-проверка:
 - проверить доступность admin endpoints только для авторизованного операционного доступа;
 - не публиковать тестовые Kafka-события без согласования.
 
-## Подготовка Тестовых Данных
+## Подготовка тестовых данных
 
 Для проверки используются тестовые Kafka-события в topic:
 
@@ -174,7 +174,7 @@ operations.shift.status_changed
 X-Operational-Role: operations
 ```
 
-## Тест-Кейсы
+## Тест-кейсы
 
 ### TC-01. Бизнес-ошибка `store_not_found` сохраняется в `pending`
 
@@ -574,7 +574,7 @@ X-Operational-Role: operations
 
 Не должно быть полного payload события.
 
-## Production Smoke Checklist
+## Production smoke checklist
 
 - Exchanges созданы.
 - Queues созданы.

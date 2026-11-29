@@ -1,0 +1,274 @@
+{
+  "info": {
+    "name": "OMS Problem Events QA Demo",
+    "description": "QA collection for creating synthetic broken `operations.shift.status_changed` events through the AKHQ HTTP API.\n\nNot part of the generated OMS OpenAPI collection. The main collection is pruned to OpenAPI operations, so these requests live separately in `platform/docs/qa/`.\n\nImport this file as a separate collection. Do not merge it into `postman_oms_microservices_collection.json`.\n\nEach request publishes one Kafka message. OMS3 and OMS4 consume it independently and create one problem event each.\n\nUse only on a test stand.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "akhq_base_url",
+      "value": "http://kafka.oms.local"
+    },
+    {
+      "key": "kafka_cluster",
+      "value": "oms-kafka"
+    },
+    {
+      "key": "kafka_topic",
+      "value": "operations.shift.status_changed"
+    }
+  ],
+  "item": [
+    {
+      "name": "Problem event demo",
+      "description": "Publishes invalid or failing shift status events. The result is visible in OMS3/OMS4 admin problem-event APIs and in the Node-RED dashboard.",
+      "item": [
+        {
+          "name": "Create business problem event",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const event = {",
+                  "    event_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    event_type: 'operations.shift.status_changed',",
+                  "    schema_version: 1,",
+                  "    occurred_at: new Date().toISOString(),",
+                  "    correlation_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    producer: 'OMS5',",
+                  "    shift_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    previous_status: 'A20_SOURCING',",
+                  "    new_status: 'A30_CHOICE',",
+                  "    reason: 'postman_demo_business'",
+                  "};",
+                  "",
+                  "event.external_store_id = 'missing';",
+                  "",
+                  "const body = {",
+                  "    value: JSON.stringify(event),",
+                  "    key: event.shift_id,",
+                  "    partition: null,",
+                  "    timestamp: null,",
+                  "    headers: [],",
+                  "    keySchema: null,",
+                  "    valueSchema: null,",
+                  "    multiMessage: false,",
+                  "    keyValueSeparator: null",
+                  "};",
+                  "",
+                  "pm.variables.set('body_json', JSON.stringify(body));",
+                  "pm.variables.set('demo_event_id', event.event_id);",
+                  "pm.variables.set('demo_shift_id', event.shift_id);",
+                  "console.log('[business] event_id=' + event.event_id + ' shift_id=' + event.shift_id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('AKHQ accepted the event', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('AKHQ returned the produced record', () => {",
+                  "    const records = pm.response.json();",
+                  "    pm.expect(records).to.be.an('array').that.is.not.empty;",
+                  "});",
+                  "",
+                  "console.log('event_id=' + pm.variables.get('demo_event_id') + ' shift_id=' + pm.variables.get('demo_shift_id'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{body_json}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{akhq_base_url}}/api/{{kafka_cluster}}/topic/{{kafka_topic}}/data",
+            "description": "Publishes an event with `external_store_id = \"missing\"`. OMS3/OMS4 create a problem event with `status = pending`, `error_type = business`, `error_code = store_not_found`. No automatic retry is scheduled."
+          }
+        },
+        {
+          "name": "Create contract problem event",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const event = {",
+                  "    event_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    event_type: 'operations.shift.status_changed',",
+                  "    schema_version: 1,",
+                  "    occurred_at: new Date().toISOString(),",
+                  "    correlation_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    producer: 'OMS5',",
+                  "    shift_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    previous_status: 'A20_SOURCING',",
+                  "    new_status: 'A30_CHOICE',",
+                  "    reason: 'postman_demo_contract'",
+                  "};",
+                  "",
+                  "event.schema_version = 999;",
+                  "",
+                  "const body = {",
+                  "    value: JSON.stringify(event),",
+                  "    key: event.shift_id,",
+                  "    partition: null,",
+                  "    timestamp: null,",
+                  "    headers: [],",
+                  "    keySchema: null,",
+                  "    valueSchema: null,",
+                  "    multiMessage: false,",
+                  "    keyValueSeparator: null",
+                  "};",
+                  "",
+                  "pm.variables.set('body_json', JSON.stringify(body));",
+                  "pm.variables.set('demo_event_id', event.event_id);",
+                  "pm.variables.set('demo_shift_id', event.shift_id);",
+                  "console.log('[contract] event_id=' + event.event_id + ' shift_id=' + event.shift_id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('AKHQ accepted the event', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('AKHQ returned the produced record', () => {",
+                  "    const records = pm.response.json();",
+                  "    pm.expect(records).to.be.an('array').that.is.not.empty;",
+                  "});",
+                  "",
+                  "console.log('event_id=' + pm.variables.get('demo_event_id') + ' shift_id=' + pm.variables.get('demo_shift_id'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{body_json}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{akhq_base_url}}/api/{{kafka_cluster}}/topic/{{kafka_topic}}/data",
+            "description": "Publishes an event with `schema_version = 999`. OMS3/OMS4 create a problem event with `status = dlq`, `error_type = contract`, `error_code = unsupported_schema_version`. No automatic retry is scheduled."
+          }
+        },
+        {
+          "name": "Create technical problem event",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const event = {",
+                  "    event_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    event_type: 'operations.shift.status_changed',",
+                  "    schema_version: 1,",
+                  "    occurred_at: new Date().toISOString(),",
+                  "    correlation_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    producer: 'OMS5',",
+                  "    shift_id: pm.variables.replaceIn('{{$guid}}'),",
+                  "    previous_status: 'A20_SOURCING',",
+                  "    new_status: 'A30_CHOICE',",
+                  "    reason: 'force_technical_error'",
+                  "};",
+                  "",
+                  "",
+                  "const body = {",
+                  "    value: JSON.stringify(event),",
+                  "    key: event.shift_id,",
+                  "    partition: null,",
+                  "    timestamp: null,",
+                  "    headers: [],",
+                  "    keySchema: null,",
+                  "    valueSchema: null,",
+                  "    multiMessage: false,",
+                  "    keyValueSeparator: null",
+                  "};",
+                  "",
+                  "pm.variables.set('body_json', JSON.stringify(body));",
+                  "pm.variables.set('demo_event_id', event.event_id);",
+                  "pm.variables.set('demo_shift_id', event.shift_id);",
+                  "console.log('[technical] event_id=' + event.event_id + ' shift_id=' + event.shift_id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('AKHQ accepted the event', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('AKHQ returned the produced record', () => {",
+                  "    const records = pm.response.json();",
+                  "    pm.expect(records).to.be.an('array').that.is.not.empty;",
+                  "});",
+                  "",
+                  "console.log('event_id=' + pm.variables.get('demo_event_id') + ' shift_id=' + pm.variables.get('demo_shift_id'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{body_json}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{akhq_base_url}}/api/{{kafka_cluster}}/topic/{{kafka_topic}}/data",
+            "description": "Publishes an event with `reason = \"force_technical_error\"`. OMS3/OMS4 create a problem event with `status = retry_scheduled`, `error_type = technical`, `error_code = temporary_dependency_error`. A retry message is placed in `problem-events.retry.5m`."
+          }
+        }
+      ]
+    }
+  ]
+}
