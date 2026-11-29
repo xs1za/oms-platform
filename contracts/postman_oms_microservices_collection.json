@@ -392,7 +392,12 @@
           "name": "OMS5 create shift",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms5_base_url}}/shifts",
             "description": "### OMS5 create shift\n\nСоздаёт смену. Автор берётся из проверенного JWT, поля created_by_* в теле отсутствуют и отклоняются. Для внешнего пользователя client_id обязан быть object в поддереве organization_id из токена, иначе 403 organization_scope_violation.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"client_id\",\n    \"starts_at\",\n    \"ends_at\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"client_id\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"starts_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"ends_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"location\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 255\n    },\n    \"required_performers_count\": {\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 1,\n      \"default\": 1\n    }\n  }\n}\n```",
             "body": {
@@ -728,7 +733,12 @@
           "name": "OMS5 transition shift status",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms5_base_url}}/shifts/{{param}}/transition",
             "description": "### OMS5 transition shift status\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"new_status\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"new_status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"A00_DRAFT\",\n        \"A10_CONFIRM\",\n        \"A20_SOURCING\",\n        \"A30_CHOICE\",\n        \"A40_EXECUTION\",\n        \"A50_VERIFY\",\n        \"A60_SETTLE\",\n        \"A70_CONFIRM\",\n        \"A80_CLOSED\",\n        \"A90_ARCHIVE\"\n      ]\n    },\n    \"reason\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"close_reason\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"paid\",\n        \"canceled\",\n        \"failed\",\n        \"deleted\",\n        null\n      ]\n    },\n    \"failure_reason\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"absence\",\n        \"no_performer_found\",\n        \"client_rejected\",\n        \"timesheet_invalid\",\n        \"manual_admin_decision\",\n        null\n      ]\n    }\n  }\n}\n```",
             "body": {
@@ -912,7 +922,12 @@
           "name": "OMS5 create shift offer campaign",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms5_base_url}}/shifts/{{param}}/offer-campaigns",
             "description": "### OMS5 create shift offer campaign\n\nСоздаёт кампанию и офферы для активных канонических профилей. Автор берётся из JWT. Совпадение actor.person_id с performer.person_id отклоняет всю кампанию с 409 self_assignment_not_allowed без создания записей и событий. Merged и неактивные профили отклоняются.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"performer_ids\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"performer_ids\": {\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"uniqueItems\": true,\n      \"items\": {\n        \"type\": \"string\",\n        \"format\": \"uuid\"\n      }\n    }\n  }\n}\n```",
             "body": {
@@ -1872,7 +1887,12 @@
           "name": "OMS2 create employee",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms2_base_url}}/api/employees/",
             "description": "### OMS2 create employee\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"gender\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": \"string\",\n      \"maxLength\": 50\n    },\n    \"personnel_number\": {\n      \"type\": \"string\",\n      \"maxLength\": 250\n    },\n    \"gender\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 6\n    }\n  }\n}\n```",
             "body": {
@@ -4393,6 +4413,10 @@
               {
                 "key": "Idempotency-Key",
                 "value": "{{$guid}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "url": "{{oms3_base_url}}/api/v1/report-tasks",
@@ -4729,8 +4753,8 @@
                 "description": "Operational access marker."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events?status=string&error_code=string&error_type=string&shift_id=string&event_type=operations.shift.status_changed",
-            "description": "### List problem Kafka events\n\nReturns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "url": "{{oms3_base_url}}/admin/problem-events?status=string&error_code=string&error_type=string&shift_id=string&event_type=operations.shift.status_changed&updated_since=2026-09-20T12:00:00Z&limit=50&cursor=string",
+            "description": "### List problem Kafka events\n\nReturns problem event summaries ordered by `first_failed_at desc, id desc`. The response never contains `payload` or `manual_actions`. Cursor pagination uses the opaque `X-Next-Cursor` response header instead of offset pagination. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -4783,7 +4807,7 @@
               }
             ],
             "url": "{{oms3_base_url}}/admin/problem-events/{{param}}",
-            "description": "### Get problem Kafka event\n\nReturns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "description": "### Get problem Kafka event\n\nReturns a problem event card with the original Kafka payload and the last 20 manual actions ordered by `requested_at desc`. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -4845,10 +4869,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/reprocess",
-            "description": "### Reprocess problem Kafka event\n\nQueues a problem event for manual reprocessing through RabbitMQ. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Reprocess problem Kafka event\n\nAccepts a manual reprocess action. In a single PostgreSQL transaction the service resets `attempt_count`, clears `next_retry_at`, increments `processing_generation`, writes `problem_event_actions`, `problem_event_outbox` and `audit_outbox`, and returns the updated summary with `status=retry_scheduled` and `manual_action_status=queued`. The API never publishes to RabbitMQ; publication is performed by the OMS-ADMIN-0002 relay. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Первопричина устранена, запустить повторную обработку.\"\n}",
@@ -4864,7 +4893,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -4944,10 +4975,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/ignore",
-            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие неактуально после ручного разбора.\"\n}",
@@ -4963,7 +4999,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -5043,10 +5081,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/manual-review",
-            "description": "### Send problem Kafka event to manual review\n\nMarks a problem event as requiring manual review with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Send problem Kafka event to manual review\n\nMoves a problem event to manual review with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Требуется ручной разбор операционного отдела.\"\n}",
@@ -5062,7 +5105,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -5142,10 +5187,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/dlq",
-            "description": "### Move problem Kafka event to DLQ\n\nMarks a problem event as DLQ with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Move problem Kafka event to DLQ\n\nMoves a problem event to DLQ with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие признано некорректным после анализа.\"\n}",
@@ -5161,7 +5211,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -5485,8 +5537,8 @@
                 "description": "Operational access marker."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events?status=string&error_code=string&error_type=string&shift_id=string&event_type=operations.shift.status_changed",
-            "description": "### List problem Kafka events\n\nReturns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "url": "{{oms4_base_url}}/admin/problem-events?status=string&error_code=string&error_type=string&shift_id=string&event_type=operations.shift.status_changed&updated_since=2026-09-20T12:00:00Z&limit=50&cursor=string",
+            "description": "### List problem Kafka events\n\nReturns problem event summaries ordered by `first_failed_at desc, id desc`. The response never contains `payload` or `manual_actions`. Cursor pagination uses the opaque `X-Next-Cursor` response header instead of offset pagination. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -5539,7 +5591,7 @@
               }
             ],
             "url": "{{oms4_base_url}}/admin/problem-events/{{param}}",
-            "description": "### Get problem Kafka event\n\nReturns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "description": "### Get problem Kafka event\n\nReturns a problem event card with the original Kafka payload and the last 20 manual actions ordered by `requested_at desc`. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -5601,10 +5653,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/reprocess",
-            "description": "### Reprocess problem Kafka event\n\nQueues a problem event for manual reprocessing through RabbitMQ. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Reprocess problem Kafka event\n\nAccepts a manual reprocess action. In a single PostgreSQL transaction the service resets `attempt_count`, clears `next_retry_at`, increments `processing_generation`, writes `problem_event_actions`, `problem_event_outbox` and `audit_outbox`, and returns the updated summary with `status=retry_scheduled` and `manual_action_status=queued`. The API never publishes to RabbitMQ; publication is performed by the OMS-ADMIN-0002 relay. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Первопричина устранена, запустить повторную обработку.\"\n}",
@@ -5620,7 +5677,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -5700,10 +5759,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/ignore",
-            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие неактуально после ручного разбора.\"\n}",
@@ -5719,7 +5783,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -5799,10 +5865,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/manual-review",
-            "description": "### Send problem Kafka event to manual review\n\nMarks a problem event as requiring manual review with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Send problem Kafka event to manual review\n\nMoves a problem event to manual review with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Требуется ручной разбор операционного отдела.\"\n}",
@@ -5818,7 +5889,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -5898,10 +5971,15 @@
                 "key": "X-Operational-Role",
                 "value": "operations",
                 "description": "Operational access marker."
+              },
+              {
+                "key": "traceparent",
+                "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
             "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/dlq",
-            "description": "### Move problem Kafka event to DLQ\n\nMarks a problem event as DLQ with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
+            "description": "### Move problem Kafka event to DLQ\n\nMoves a problem event to DLQ with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие признано некорректным после анализа.\"\n}",
@@ -5917,7 +5995,9 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
                       }
                     }
                   }
@@ -6200,6 +6280,21 @@
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
             }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    pm.environment.set(\"access_token\", json.access_token);",
+                  "    console.log(\"access_token сохранён в окружение:\", pm.environment.name);",
+                  "}"
+                ]
+              }
+            }
           ]
         },
         {
@@ -6285,6 +6380,21 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const json = pm.response.json();",
+                  "    pm.environment.set(\"service_token\", json.access_token);",
+                  "    console.log(\"service_token сохранён в окружение:\", pm.environment.name);",
+                  "}"
+                ]
+              }
             }
           ]
         },
