@@ -7,7 +7,7 @@
 В Kubernetes разворачиваются:
 
 - `OMS1` - сервис авторизации JWT.
-- `OMS1 Postgres` - локальная PostGress БД для `OMS1`.
+- `OMS1 Postgres` - локальная PostgreSQL БД для `OMS1`.
 - `OMS2` - сервис сотрудников Employee на Django.
 - `OMS2 Postgres` - локальная PostGIS БД для `OMS2`.
 - `OMS3` - сервис отчетов.
@@ -15,10 +15,11 @@
 - `OMS5` - сервис операционных сущностей: клиент, смена, исполнитель, табель.
 - `Kafka` - локальный single-node Kafka для межсервисных событий.
 - `RabbitMQ` - локальная очередь команд для lightweight workers, retry и DLQ.
+- `MailHog` - локальный SMTP-сервер и web UI для проверки писем OMS4.
 - `AKHQ` - web UI для просмотра Kafka topics, messages и consumer groups.
 - `RabbitMQ Management UI` - встроенный web UI RabbitMQ.
 - `Prometheus`, `kube-state-metrics`, `prometheus-node-exporter` и `metrics-server` - сбор метрик кластера для Freelens/OpenLens и Kubernetes Metrics API.
-- `ingress-nginx` - единая точка входа вместо `kubectl port-forward`.
+- `Envoy Gateway` с Gateway API - единая точка входа вместо `kubectl port-forward`.
 
 ## 2. Предварительные требования
 
@@ -29,6 +30,10 @@ docker version
 kubectl version --client
 kind version
 ```
+
+`kubectl` должен быть не ниже 1.36: kind v0.33.0 создает кластер на Kubernetes 1.37.0, а допустимое расхождение версий клиента и сервера — один минор. Обновить клиент в Windows можно командой `choco upgrade kubernetes-cli` из PowerShell, запущенного от имени администратора.
+
+Перед первым запуском кластера стоит применить рекомендуемые лимиты памяти и ограничения логов Docker Desktop: `platform/docs/DOCKER_TUNING.md`. Правка `.wslconfig` требует `wsl --shutdown`, поэтому удобнее сделать это до сборки образов.
 
 Docker Desktop должен быть запущен. Запустить его из PowerShell можно так:
 
@@ -49,7 +54,7 @@ cd D:\ProjectsDocker\extrawork
 
 Если Docker Desktop еще не запущен, выполните команды из пункта 2.
 
-Проверь структуру:
+Проверить структуру:
 
 ```powershell
 dir OMS1
@@ -65,8 +70,7 @@ dir platform\k8s
 Кластер создается из файла `platform/k8s/kind-cluster.yaml`. В нем уже настроены:
 
 - имя кластера `oms-cluster`;
-- проброс `80` и `443` с host в cluster node;
-- label `ingress-ready=true`, который нужен `ingress-nginx` для kind.
+- проброс host-портов `80` и `443` на NodePort `30080` и `30443` внутри kind node: kind не выдает внешний адрес сервисам типа `LoadBalancer`, поэтому Envoy Gateway публикует вход через NodePort;
 - host mount для постоянных данных OMS1 Postgres: `.runtime/oms1-postgres-data` -> `/mnt/oms-data/oms1-postgres-data` внутри kind node.
 - host mount для постоянных данных OMS2 Postgres: `.runtime/oms2-postgres-data` -> `/mnt/oms-data/oms2-postgres-data` внутри kind node.
 - host mount для постоянных данных OMS3 Postgres: `.runtime/oms3-postgres-data` -> `/mnt/oms-data/oms3-postgres-data` внутри kind node.
@@ -100,6 +104,8 @@ ADMIN_INITIAL_PASSWORD=change-me-admin-password
 OMS2_SECRET_KEY=change-me-oms2-secret-key
 OMS2_POSTGRES_PASSWORD=change-me-oms2-postgres-password
 OMS2_SERVICE_SECRET=change-me-oms2-service-secret
+PERSON_DATA_ENCRYPTION_KEY=change-me-fernet-key
+PERSON_IDENTIFIER_HMAC_KEY=change-me-identifier-hmac-key
 
 # OMS3
 OMS3_POSTGRES_PASSWORD=change-me-oms3-postgres-password
@@ -119,12 +125,24 @@ OMS5_SERVICE_SECRET=change-me-oms5-service-secret
 
 ```powershell
 $envFile = "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
-$requiredKeys = @("POSTGRES_PASSWORD", "OMS2_POSTGRES_PASSWORD", "OMS3_POSTGRES_PASSWORD", "OMS4_POSTGRES_PASSWORD", "OMS5_POSTGRES_PASSWORD")
+$requiredKeys = @("POSTGRES_PASSWORD", "OMS2_POSTGRES_PASSWORD", "OMS3_POSTGRES_PASSWORD", "OMS4_POSTGRES_PASSWORD", "OMS5_POSTGRES_PASSWORD", "PERSON_DATA_ENCRYPTION_KEY", "PERSON_IDENTIFIER_HMAC_KEY")
 $envValues = @{}
 Get-Content $envFile | Where-Object { $_ -match '^[^#]+=.*$' } | ForEach-Object { $parts = $_ -split '=', 2; $envValues[$parts[0]] = $parts[1] }
 $missingKeys = $requiredKeys | Where-Object { -not $envValues.ContainsKey($_) -or [string]::IsNullOrWhiteSpace($envValues[$_]) }
 if ($missingKeys) { throw "В $envFile отсутствуют ключи: $($missingKeys -join ', ')" }
 ```
+
+`PERSON_DATA_ENCRYPTION_KEY` и `PERSON_IDENTIFIER_HMAC_KEY` участвуют в проверке readiness OMS2: без них pod не станет `Ready` и будет отдавать 503 на `/health/ready/`. Placeholder-значения не подойдут. Первый ключ должен быть валидным ключом Fernet (44 символа, url-safe base64), второй - строкой не короче 32 байт. Сгенерировать настоящие значения один раз:
+
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$encBytes = New-Object byte[] 32; $rng.GetBytes($encBytes)
+$hmacBytes = New-Object byte[] 32; $rng.GetBytes($hmacBytes)
+"PERSON_DATA_ENCRYPTION_KEY=$([Convert]::ToBase64String($encBytes).Replace('+','-').Replace('/','_'))"
+"PERSON_IDENTIFIER_HMAC_KEY=$([Convert]::ToBase64String($hmacBytes))"
+```
+
+Вывод записать в `.env.k8s.oms1` вместо placeholder-значений. Ключи генерируются один раз: повторная генерация сделает уже сохранённые персональные данные нечитаемыми.
 
 Если папки `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data` или `.runtime\oms5-postgres-data` уже содержат данные и их нужно сохранить, значения `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD`, `OMS5_POSTGRES_PASSWORD`, `JWT_SECRET_KEY`, `ADMIN_INITIAL_PASSWORD` и `OMS2_SERVICE_SECRET`-`OMS5_SERVICE_SECRET` должны быть теми же, что использовались при первичной инициализации. Пароли `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` должны совпадать с паролями пользователей PostgreSQL `oms1`, `oms2`, `oms3`, `oms4` и `oms5` соответственно; иначе соответствующий сервис не сможет подключиться к сохраненной базе данных.
 
@@ -158,16 +176,10 @@ oms-cluster
 kind-oms-cluster
 ```
 
-Node должна иметь label:
-
-```text
-ingress-ready=true
-```
-
-Если label отсутствует, добавить вручную:
+Node должна быть в состоянии `Ready`:
 
 ```powershell
-kubectl label node oms-cluster-control-plane ingress-ready=true
+kubectl get nodes
 ```
 
 Проверить, что host mounts для данных OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres, а также файлов отчетов OMS3 видны внутри kind node:
@@ -181,11 +193,11 @@ docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms5-postgres-data
 docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms3-reports-data
 ```
 
-Важно: изменение `extraMounts` в `platform/k8s/kind-cluster.yaml` не применяется к уже созданному kind-кластеру. Чтобы новый mount появился, нужно пересоздать kind-кластер командой `kind delete cluster --name oms-cluster`, затем `kind create cluster --config platform/k8s/kind-cluster.yaml`.
+Важно: изменения `extraMounts` и `extraPortMappings` в `platform/k8s/kind-cluster.yaml` не применяются к уже созданному kind-кластеру. Docker фиксирует проброс портов при создании контейнера. Чтобы новые mount и порты (`80` -> `30080`, `443` -> `30443`) заработали, нужно пересоздать кластер: `kind delete cluster --name oms-cluster`, затем `kind create cluster --config platform/k8s/kind-cluster.yaml`.
 
 ## 5. Собрать Docker-образы микросервисов
 
-Запускать сборку нужно из корневой папки проектов: `D:\ProjectsDocker\extrawork` если нужно отключить использование кэша то применяем ключ `--no-cache`
+Запускать сборку нужно из корневой папки проектов: `D:\ProjectsDocker\extrawork`. Команды ниже собирают образы без кэша. Если кэш нужен, уберите ключ `--no-cache`.
 
 ```powershell
 docker build -t oms1:latest .\OMS1 --no-cache
@@ -193,16 +205,6 @@ docker build -t oms2:latest .\OMS2 --no-cache
 docker build -t oms3:latest .\OMS3 --no-cache
 docker build -t oms4:latest .\OMS4 --no-cache
 docker build -t oms5:latest .\OMS5 --no-cache
-```
-
-Проверить хэш и время сборки образов:
-
-```powershell
-docker images oms1
-docker images oms2
-docker images oms3
-docker images oms4
-docker images oms5
 ```
 
 ## 6. Загрузить образы микросервисов и инфраструктурных компонентов в kind
@@ -217,112 +219,111 @@ kind load docker-image oms4:latest --name oms-cluster
 kind load docker-image oms5:latest --name oms-cluster
 ```
 
-????Проверить внутри kind node????:
+Инфраструктурные образы, включая Kafka, загружаются одинаково: сначала `docker pull`, затем импорт в node через `ctr`. `kind load` для этих инфраструктурных образов не используется: он вызывает `ctr images import --all-platforms`, а у образов с attestation-манифестами (например `apache/kafka`) импорт падает с `content digest ...: not found`.
 
 ```powershell
-docker exec oms-cluster-control-plane crictl images | findstr oms
-```
-
-Ожидаемо должны быть:
-
-```text
-docker.io/library/oms1 latest dc24cc1a96758 86.8MB
-docker.io/library/oms2 latest 5ad05671c8317 276MB
-docker.io/library/oms3 latest db88ba77f9685 66.3MB
-docker.io/library/oms4 latest 21483e477f359 67.2MB
-docker.io/library/oms5 latest 84c5a695a877d 65.9MB
-```
-
-Загрузить в kind инфраструктурные компоненты предварительно скачав их из сетевого docker registry в локальное хранилище образов:
-
-```
 docker pull postgres:16.4-bookworm
+docker pull postgis/postgis:16-3.4
+docker pull rabbitmq:3.13-management
+docker pull mailhog/mailhog:v1.0.1
+docker pull tchiotludo/akhq:0.25.1
+docker pull registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0
+docker pull apache/kafka:3.7.0
+
 docker save postgres:16.4-bookworm | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
-```
-
-загрузку в kind выполнить для всех компонентов кластера:
-
-```powershell
+docker save postgis/postgis:16-3.4 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
 docker save rabbitmq:3.13-management | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save mailhog/mailhog:v1.0.1 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
 docker save tchiotludo/akhq:0.25.1 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
 docker save registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save apache/kafka:3.7.0 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
 ```
 
-Проверка что образы попали в kind:
+`docker save` работает только с образами, которые уже есть локально, и в registry не ходит. Без `docker pull` он завершится с `No such image`, а `ctr` получит пустой поток и напишет `unrecognized image format`.
+
+### Проверить загруженные образы
+
+Сырой список в node:
 
 ```powershell
-docker exec oms-cluster-control-plane crictl images | findstr /I "rabbitmq akhq kube-state"
+docker exec oms-cluster-control-plane crictl images | findstr /I "oms rabbitmq akhq kube-state kafka postgres postgis mailhog"
 ```
 
-## 7. Подготовить Kafka image
+Ожидаемо: пять образов `docker.io/library/oms1` ... `oms5` с тегом `latest` и семь инфраструктурных: `postgres`, `postgis`, `rabbitmq`, `mailhog`, `akhq`, `kube-state-metrics`, `apache/kafka`. Если audit pipeline уже развернут, в выводе будут еще `oms-audit-consumer` и `danielqsj/kafka-exporter`. Колонку `IMAGE ID` с локальным Docker не сравнивать: containerd 2.x отдает в CRI другой дайджест, поэтому ID не совпадут даже для одного и того же образа.
 
-Kafka использует официальный образ:
+`kind load docker-image` не сообщает об ошибке, если в node уже был образ с тем же тегом от прошлой сборки. Проверить соответствие можно скриптом `platform/scripts/compare-kind-images.ps1`: он сравнивает diff_id слоев локального образа и образа в node.
+
+```powershell
+.\platform\scripts\compare-kind-images.ps1 -IncludeInfra
+```
+
+Ожидаемо (хеши зависят от сборки):
 
 ```text
-apache/kafka:3.7.0
+Image                                                         Local        Kind         Status
+oms1:latest                                                   cf60978cfff1 cf60978cfff1 OK
+oms2:latest                                                   5d46a36ea21e 5d46a36ea21e OK
+oms3:latest                                                   54bafebdb117 54bafebdb117 OK
+oms4:latest                                                   100ef8c72cbf 100ef8c72cbf OK
+oms5:latest                                                   81da5d9480ee 81da5d9480ee OK
+postgres:16.4-bookworm                                        3197edfd16b8 3197edfd16b8 OK
+postgis/postgis:16-3.4                                        b51052065f7a b51052065f7a OK
+rabbitmq:3.13-management                                      eb67d69e7fbf eb67d69e7fbf OK
+mailhog/mailhog:v1.0.1                                        5cdc79148a4e 5cdc79148a4e OK
+tchiotludo/akhq:0.25.1                                        2960b043a101 2960b043a101 OK
+registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0 91556f6bb625 91556f6bb625 OK
+apache/kafka:3.7.0                                            631bcc4ed6ba 631bcc4ed6ba OK
+
+Result: all compared images match.
 ```
 
-Скачивание из сетевого registry и загрузка образа kafka в kind:
+Статусы:
+
+- `OK` - содержимое совпадает;
+- `MISMATCH` - в node лежит другая сборка, нужна повторная загрузка;
+- `MISSING_IN_KIND` - образ не загружен в node;
+- `ABSENT` - образа нет ни локально, ни в node: выполнить `docker build` или `docker pull`;
+- `NODE_ONLY` - образ есть только в node (нормально, если образ скачан через `crictl pull`).
+
+Перезагрузить проблемные образы и сразу перепроверить:
 
 ```powershell
-docker pull apache/kafka:3.7.0
-kind load docker-image apache/kafka:3.7.0 --name oms-cluster
+.\platform\scripts\compare-kind-images.ps1 -Reload
 ```
 
-Если `kind load docker-image apache/kafka:3.7.0 --name oms-cluster` падает с ошибкой digest, используйте именно `crictl pull` внутри node, как показано ниже:
+Код выхода: `0` - все совпало, `1` - есть расхождения, `2` - Docker или node container недоступны.
+
+## 7. Установить Envoy Gateway
+
+Gateway API - это спецификация, для нее нужен контроллер. Используется Envoy Gateway: он поддерживает фильтр `URLRewrite` и CORS через `SecurityPolicy`.
+
+Одна команда ставит CRD Gateway API, CRD Envoy Gateway и сам контроллер:
 
 ```powershell
-docker exec oms-cluster-control-plane crictl pull docker.io/apache/kafka:3.7.0
-docker exec oms-cluster-control-plane crictl images | findstr kafka
-```
-
-## 8. Установить ingress-nginx
-
-```powershell
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.1/deploy/static/provider/kind/deploy.yaml
-kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
-```
-
-Если сеть до GitHub нестабильна, сохранить manifest локально и применять его из проекта.
-
-Один раз при доступной сети скачать файл:
-
-```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.1/deploy/static/provider/kind/deploy.yaml" -OutFile "platform/k8s/ingress-nginx-kind.yaml"
-```
-
-Далее использовать локальный файл:
-
-```powershell
-kubectl apply -f platform/k8s/ingress-nginx-kind.yaml
-kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
+kubectl apply --server-side -f https://github.com/envoyproxy/gateway/releases/download/latest/install.yaml
+kubectl wait -n envoy-gateway-system --for=condition=Available deployment/envoy-gateway --timeout=300s
 ```
 
 Проверить:
 
 ```powershell
-kubectl -n ingress-nginx get pods
+kubectl -n envoy-gateway-system get pods
+kubectl get crd | findstr "gateway.networking.k8s.io envoyproxy.io"
 ```
 
-Ожидаемо:
+Ожидаемо: pod `envoy-gateway-...` в состоянии `Running`, CRD `gatewayclasses.gateway.networking.k8s.io`, `gateways.gateway.networking.k8s.io`, `httproutes.gateway.networking.k8s.io` и `envoyproxies.gateway.envoyproxy.io` присутствуют.
 
-```text
-ingress-nginx-controller-...   1/1   Running
-```
+`install.yaml` не создает `GatewayClass`. Она создается вместе с `Gateway` из `platform/k8s/gateway/gateway.yaml` в разделе 10.
 
-Если pod `ingress-nginx-controller` остается `Pending`, проверить label node:
+Если сеть до GitHub нестабильна, скачать manifest один раз и применять его из проекта:
 
 ```powershell
-kubectl get nodes --show-labels
+Invoke-WebRequest -Uri "https://github.com/envoyproxy/gateway/releases/download/latest/install.yaml" -OutFile "platform/k8s/envoy-gateway-install.yaml"
+kubectl apply --server-side -f platform/k8s/envoy-gateway-install.yaml
+kubectl wait -n envoy-gateway-system --for=condition=Available deployment/envoy-gateway --timeout=300s
 ```
 
-Исправить:
-
-```powershell
-kubectl label node oms-cluster-control-plane ingress-ready=true
-```
-
-## 9. Создать namespace и развернуть инфраструктуру
+## 8. Создать namespace и развернуть инфраструктуру
 
 Создать namespace:
 
@@ -330,16 +331,33 @@ kubectl label node oms-cluster-control-plane ingress-ready=true
 kubectl apply -f platform/k8s/namespace.yaml
 ```
 
-Развернуть Kafka, RabbitMQ, Kafka UI и Prometheus:
+Развернуть Kafka, RabbitMQ, MailHog, Kafka UI, Prometheus и audit pipeline:
 
 ```powershell
 kubectl apply -f platform/k8s/kafka-dev.yaml
 kubectl apply -f platform/k8s/rabbitmq-dev.yaml
+kubectl apply -f platform/k8s/mailhog.yaml
 kubectl apply -f platform/k8s/kafka-ui.yaml
 kubectl apply -f platform/k8s/prometheus.yaml
+docker build -f platform/audit_consumer/Dockerfile -t oms-audit-consumer:latest platform
+# Локально собранный образ без attestation-манифестов, поэтому kind load здесь работает.
+kind load docker-image oms-audit-consumer:latest --name oms-cluster
+kubectl apply -f platform/k8s/opensearch-dev.yaml
+kubectl apply -f platform/k8s/opensearch-dashboards.yaml
+kubectl apply -f platform/k8s/opensearch-init.yaml
+kubectl apply -f platform/k8s/audit-consumer.yaml
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
 kubectl -n kube-system patch deployment metrics-server --type='strategic' -p='{"spec":{"template":{"spec":{"containers":[{"name":"metrics-server","args":["--cert-dir=/tmp","--secure-port=10250","--kubelet-preferred-address-types=InternalIP,Hostname","--kubelet-use-node-status-port","--kubelet-insecure-tls","--metric-resolution=15s"]}]}}}}'
 kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+```
+
+Первый запуск OpenSearch занимает несколько минут. Дождитесь завершения init Job-ов, прежде чем проверять consumer:
+
+```powershell
+kubectl -n oms rollout status statefulset/opensearch --timeout=300s
+kubectl -n oms wait --for=condition=complete job/opensearch-init --timeout=300s
+kubectl -n oms wait --for=condition=complete job/opensearch-dashboards-init --timeout=300s
+kubectl -n oms rollout status deployment/audit-consumer --timeout=180s
 ```
 
 Развернуть микросервисы:
@@ -352,6 +370,8 @@ $oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
 $oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
 $oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
+$oms2PersonalEncryptionKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_DATA_ENCRYPTION_KEY=' }) -replace '^PERSON_DATA_ENCRYPTION_KEY=', ''
+$oms2PersonalHmacKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_IDENTIFIER_HMAC_KEY=' }) -replace '^PERSON_IDENTIFIER_HMAC_KEY=', ''
 $oms4PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_POSTGRES_PASSWORD=' }) -replace '^OMS4_POSTGRES_PASSWORD=', ''
 $oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_SERVICE_SECRET=' }) -replace '^OMS4_SERVICE_SECRET=', ''
 $oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
@@ -364,6 +384,8 @@ kubectl -n oms create secret generic oms2-secret `
   --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
   --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
   --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
+  --from-literal=PERSON_DATA_ENCRYPTION_KEY="$oms2PersonalEncryptionKey" `
+  --from-literal=PERSON_IDENTIFIER_HMAC_KEY="$oms2PersonalHmacKey" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
@@ -381,292 +403,13 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f OMS1/k8s/
-kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/service.yaml
+kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
 kubectl apply -f OMS3/k8s/
 kubectl apply -f OMS4/k8s/configmap.yaml -f OMS4/k8s/postgres.yaml -f OMS4/k8s/deployment.yaml -f OMS4/k8s/service.yaml
 kubectl apply -f OMS5/k8s/
-kubectl apply -f platform/k8s/ingress.yaml
 ```
 
-Важно: `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` применяются соответствующим PostgreSQL только при первой инициализации пустых папок `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data` и `.runtime\oms5-postgres-data`. Если папка уже содержит данные, смена значения в Kubernetes Secret не меняет пароль существующего пользователя БД. Для сохранения данных используйте прежние значения паролей. Для чистого старта удалите содержимое соответствующей папки до запуска PostgreSQL.
-
----
-
-Перед удалением сервисов или kind-кластера при сохранении данных сохранить текущие значения `oms1-secret`, `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` в локальный файл `.env.k8s.oms1`:
-
-```powershell
-$secret = kubectl -n oms get secret oms1-secret -o json | ConvertFrom-Json
-$oms2Secret = kubectl -n oms get secret oms2-secret -o json | ConvertFrom-Json
-$oms3Secret = kubectl -n oms get secret oms3-secret -o json | ConvertFrom-Json
-$oms4Secret = kubectl -n oms get secret oms4-secret -o json | ConvertFrom-Json
-$oms5Secret = kubectl -n oms get secret oms5-secret -o json | ConvertFrom-Json
-
-function Get-SecretValue($secretObject, $key, $secretName) {
-  if (-not $secretObject.data.$key) { throw "В $secretName отсутствует $key; файл .env.k8s.oms1 не изменен" }
-  return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($secretObject.data.$key))
-}
-
-$lines = @(
-  "# OMS1"
-  "JWT_SECRET_KEY=$(Get-SecretValue $secret JWT_SECRET_KEY 'oms1-secret')"
-  "POSTGRES_PASSWORD=$(Get-SecretValue $secret POSTGRES_PASSWORD 'oms1-secret')"
-  "ADMIN_INITIAL_PASSWORD=$(Get-SecretValue $secret ADMIN_INITIAL_PASSWORD 'oms1-secret')"
-  ""
-  "# OMS2"
-  "OMS2_SECRET_KEY=$(Get-SecretValue $oms2Secret SECRET_KEY 'oms2-secret')"
-  "OMS2_POSTGRES_PASSWORD=$(Get-SecretValue $oms2Secret POSTGRES_PASSWORD 'oms2-secret')"
-  "OMS2_SERVICE_SECRET=$(Get-SecretValue $secret OMS2_SERVICE_SECRET 'oms1-secret')"
-  ""
-  "# OMS3"
-  "OMS3_POSTGRES_PASSWORD=$(Get-SecretValue $oms3Secret POSTGRES_PASSWORD 'oms3-secret')"
-  "OMS3_SERVICE_SECRET=$(Get-SecretValue $secret OMS3_SERVICE_SECRET 'oms1-secret')"
-  ""
-  "# OMS4"
-  "OMS4_POSTGRES_PASSWORD=$(Get-SecretValue $oms4Secret POSTGRES_PASSWORD 'oms4-secret')"
-  "OMS4_SERVICE_SECRET=$(Get-SecretValue $secret OMS4_SERVICE_SECRET 'oms1-secret')"
-  ""
-  "# OMS5"
-  "OMS5_POSTGRES_PASSWORD=$(Get-SecretValue $oms5Secret POSTGRES_PASSWORD 'oms5-secret')"
-  "OMS5_SERVICE_SECRET=$(Get-SecretValue $secret OMS5_SERVICE_SECRET 'oms1-secret')"
-)
-$lines | Set-Content -Encoding utf8 -Path "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
-```
-
-После пересоздания кластера восстановить secret из этого файла:
-
-```powershell
-$oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_POSTGRES_PASSWORD=' }) -replace '^OMS3_POSTGRES_PASSWORD=', ''
-$oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
-$oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
-$oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
-$oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
-$oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
-$oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
-$oms4PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_POSTGRES_PASSWORD=' }) -replace '^OMS4_POSTGRES_PASSWORD=', ''
-$oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_SERVICE_SECRET=' }) -replace '^OMS4_SERVICE_SECRET=', ''
-$oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
-$oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
-$oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
-$oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
-kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms create secret generic oms2-secret `
-  --from-literal=SECRET_KEY="$oms2SecretKey" `
-  --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
-  --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms create secret generic oms3-secret `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
-  --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
-  --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms create secret generic oms4-secret `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
-  --from-literal=POSTGRES_PASSWORD="$oms4PostgresPassword" `
-  --from-literal=DATABASE_URL="postgresql://oms4:$oms4PasswordForUrl@oms4-postgres:5432/oms4" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms create secret generic oms5-secret `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
-  --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
-  --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
-  --dry-run=client -o yaml | kubectl apply -f -
-```
-
-`oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` должны быть восстановлены до запуска соответствующих `postgres.yaml` и `deployment.yaml`. Значения `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` в `.env.k8s.oms1` должны совпадать с паролями пользователей в сохраненных базах.
-
-### 9.1. Сменить Начальные Пароли И Service Secrets OMS1
-
-Значения `ADMIN_INITIAL_PASSWORD` и `OMS2_SERVICE_SECRET`-`OMS5_SERVICE_SECRET` используются seed-командой только при создании отсутствующих записей в пустой БД. Если пользователь `admin` или service client уже есть в PostgreSQL, изменение `.env.k8s.oms1` не меняет hash в таблицах `users` и `service_clients`.
-
-Чтобы сменить пароль `admin` после первичной инициализации БД, выполнить management-команду внутри `OMS1`:
-
-```powershell
-kubectl -n oms exec deployment/oms1 -- python -m app.set_user_password admin "new-admin-password"
-```
-
-После успешной смены обновить локальный `.env.k8s.oms1`, чтобы значение сохранилось для следующего пересоздания кластера:
-
-```env
-ADMIN_INITIAL_PASSWORD=new-admin-password
-```
-
-Чтобы сменить service secret для сервисного клиента, выполнить management-команду:
-
-```powershell
-kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS2 "new-oms2-secret"
-kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS3 "new-oms3-secret"
-kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS4 "new-oms4-secret"
-kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS5 "new-oms5-secret"
-```
-
-После успешной смены обновить соответствующие значения в `.env.k8s.oms1`:
-
-```env
-OMS2_SERVICE_SECRET=new-oms2-secret
-OMS3_SERVICE_SECRET=new-oms3-secret
-OMS4_SERVICE_SECRET=new-oms4-secret
-OMS5_SERVICE_SECRET=new-oms5-secret
-```
-
-Также обновить Kubernetes Secrets сервисов-клиентов, чтобы сами `OMS2`-`OMS5` использовали новые plaintext secrets при обращении к `OMS1`:
-
-```powershell
-kubectl -n oms patch secret oms2-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms2-secret"}}'
-kubectl -n oms patch secret oms3-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms3-secret"}}'
-kubectl -n oms patch secret oms4-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms4-secret"}}'
-kubectl -n oms create secret generic oms5-secret --from-literal=SERVICE_CLIENT_SECRET=new-oms5-secret --dry-run=client -o yaml | kubectl apply -f -
-```
-
-Перезапустить сервисы и worker-ы, чтобы pod-ы перечитали env:
-
-```powershell
-kubectl -n oms rollout restart deployment/oms2
-kubectl -n oms rollout restart deployment/oms3
-kubectl -n oms rollout restart deployment/oms3-problem-event-worker
-kubectl -n oms rollout restart deployment/oms3-postgres
-kubectl -n oms rollout restart deployment/oms4
-kubectl -n oms rollout restart deployment/oms4-email-worker
-kubectl -n oms rollout restart deployment/oms4-problem-event-worker
-kubectl -n oms rollout restart deployment/oms4-postgres
-kubectl -n oms rollout restart deployment/oms5
-```
-
-### Сменить `OMS2_SECRET_KEY`
-
-`OMS2_SECRET_KEY` — криптографический ключ Django OMS2, а не пароль PostgreSQL. Его изменение не требует изменения роли `oms2` в базе данных, но делает недействительными существующие Django-сессии, CSRF-токены и другие подписанные значения.
-
-Сгенерировать новое значение, сохранить его в `.env.k8s.oms1`, пересоздать `oms2-secret` со всеми необходимыми ключами и перезапустить OMS2:
-
-```powershell
-$envFile = "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
-$bytes = New-Object byte[] 64
-[Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-$newOms2SecretKey = [Convert]::ToBase64String($bytes)
-$envLines = Get-Content $envFile
-if ($envLines -match '^OMS2_SECRET_KEY=') {
-  $envLines = $envLines -replace '^OMS2_SECRET_KEY=.*$', "OMS2_SECRET_KEY=$newOms2SecretKey"
-} else {
-  $envLines += "OMS2_SECRET_KEY=$newOms2SecretKey"
-}
-$envLines | Set-Content -Encoding utf8 -Path $envFile
-
-$oms2PostgresPassword = (Get-Content $envFile | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
-$oms2ServiceSecret = (Get-Content $envFile | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
-$oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
-kubectl -n oms create secret generic oms2-secret `
-  --from-literal=SECRET_KEY="$newOms2SecretKey" `
-  --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
-  --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms rollout restart deployment/oms2
-kubectl -n oms rollout status deployment/oms2 --timeout=240s
-```
-
-После перезапуска проверить `GET http://oms.local/oms2/health/ready` и повторно войти в OMS2. Не удалять PVC и не менять `OMS2_POSTGRES_PASSWORD` в рамках этой операции.
-
----
-
-`oms2-postgres`, `oms3-postgres`, `oms4-postgres` и `oms5-postgres` перечитывают `POSTGRES_PASSWORD` из соответствующего Secret при запуске POD. Рестарт не меняет пароль уже инициализированного пользователя PostgreSQL. Для смены пароля каждого сервиса необходимо отдельно изменить пароль в базе, обновить соответствующую переменную в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`, пересоздать Secret и перезапустить PostgreSQL и связанные сервисы.
-
----
-
-Для смены пароля пользователя PostgreSQL `oms2` сначала замените значение `OMS2_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms2-postgres-data`. Затем выполните:
-
-```powershell
-$oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
-$oms2PasswordSql = $oms2PostgresPassword.Replace("'", "''")
-kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -c "ALTER ROLE oms2 PASSWORD '$oms2PasswordSql';"
-$oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
-$oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
-$oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
-kubectl -n oms create secret generic oms2-secret `
-  --from-literal=SECRET_KEY="$oms2SecretKey" `
-  --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
-  --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms rollout restart deployment/oms2-postgres
-kubectl -n oms rollout restart deployment/oms2
-```
-
-После изменения проверить, что `OMS2_POSTGRES_PASSWORD` в файле, пароль пользователя `oms2` в базе, ключ `POSTGRES_PASSWORD` в `oms2-secret` и пароль в `DATABASE_URL` совпадают.
-
----
-
-Для смены пароля пользователя PostgreSQL `oms3` сначала замените значение `OMS3_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms3-postgres-data`. Затем выполните:
-
-```powershell
-$oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_POSTGRES_PASSWORD=' }) -replace '^OMS3_POSTGRES_PASSWORD=', ''
-$oms3PasswordSql = $oms3PostgresPassword.Replace("'", "''")
-kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -c "ALTER ROLE oms3 PASSWORD '$oms3PasswordSql';"
-$oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
-$oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
-kubectl -n oms create secret generic oms3-secret `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
-  --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
-  --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms rollout restart deployment/oms3-postgres
-kubectl -n oms rollout restart deployment/oms3
-kubectl -n oms rollout restart deployment/oms3-problem-event-worker
-```
-
-После изменения проверить, что `OMS3_POSTGRES_PASSWORD` в файле, пароль пользователя `oms3` в базе, ключ `POSTGRES_PASSWORD` в `oms3-secret` и пароль в `DATABASE_URL` совпадают. Смена значения только в Kubernetes Secret не изменяет пароль уже инициализированной базы.
-
----
-
-Для смены пароля пользователя PostgreSQL `oms4` сначала замените значение `OMS4_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms4-postgres-data`. Затем выполните:
-
-```powershell
-$oms4PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_POSTGRES_PASSWORD=' }) -replace '^OMS4_POSTGRES_PASSWORD=', ''
-$oms4PasswordSql = $oms4PostgresPassword.Replace("'", "''")
-kubectl -n oms exec deployment/oms4-postgres -- psql -U oms4 -d oms4 -c "ALTER ROLE oms4 PASSWORD '$oms4PasswordSql';"
-$oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_SERVICE_SECRET=' }) -replace '^OMS4_SERVICE_SECRET=', ''
-$oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
-kubectl -n oms create secret generic oms4-secret `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
-  --from-literal=POSTGRES_PASSWORD="$oms4PostgresPassword" `
-  --from-literal=DATABASE_URL="postgresql://oms4:$oms4PasswordForUrl@oms4-postgres:5432/oms4" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms rollout restart deployment/oms4-postgres
-kubectl -n oms rollout restart deployment/oms4
-kubectl -n oms rollout restart deployment/oms4-email-worker
-kubectl -n oms rollout restart deployment/oms4-problem-event-worker
-```
-
-После изменения проверить, что `OMS4_POSTGRES_PASSWORD` в файле, пароль пользователя `oms4` в базе, ключ `POSTGRES_PASSWORD` в `oms4-secret` и пароль в `DATABASE_URL` совпадают. Смена значения только в Kubernetes Secret не изменяет пароль уже инициализированной базы.
-
----
-
-Для смены пароля пользователя PostgreSQL `oms5` сначала замените значение `OMS5_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms5-postgres-data`. Затем выполните:
-
-```powershell
-$oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
-$oms5PasswordSql = $oms5PostgresPassword.Replace("'", "''")
-kubectl -n oms exec deployment/oms5-postgres -- psql -U oms5 -d oms5 -c "ALTER ROLE oms5 PASSWORD '$oms5PasswordSql';"
-$oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
-$oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
-kubectl -n oms create secret generic oms5-secret `
-  --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
-  --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
-  --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms rollout restart deployment/oms5-postgres
-kubectl -n oms rollout restart deployment/oms5
-```
-
-После изменения проверить, что `OMS5_POSTGRES_PASSWORD` в файле, пароль пользователя `oms5` в базе, ключ `POSTGRES_PASSWORD` в `oms5-secret` и пароль в `DATABASE_URL` совпадают. Смена значения только в Kubernetes Secret не изменяет пароль уже инициализированной базы.
-
-Затем пересоздать Kubernetes Secret и перезапустить `OMS1`, чтобы runtime env соответствовал локальному файлу:
-
-```powershell
-kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n oms rollout restart deployment/oms1
-kubectl -n oms rollout status deployment/oms1 --timeout=240s
-```
-
-Management-команды не выводят plaintext password/secret в logs; они пересчитывают hash и сохраняют только hash в PostgreSQL.
+Смена начальных паролей, service secrets, `OMS2_SECRET_KEY` и паролей PostgreSQL, а также сохранение и восстановление secrets описаны в разделе 24. При первом развертывании менять ничего не нужно: значения из `.env.k8s.oms1` уже применены.
 
 Проверить pods:
 
@@ -677,23 +420,37 @@ kubectl -n oms get pods -w
 Ожидаемое итоговое состояние:
 
 ```text
-kafka           1/1   Running
-rabbitmq        1/1   Running
-akhq            1/1   Running
-prometheus      1/1   Running
-kube-state-metrics 1/1 Running
-oms1            1/1   Running
-oms1-postgres   1/1   Running
-oms2            1/1   Running
-oms2-postgres   1/1   Running
-oms3            1/1   Running
-oms3-problem-event-worker 1/1 Running
-oms3-postgres   1/1   Running
-oms4            1/1   Running
-oms4-email-worker 1/1 Running
-oms4-problem-event-worker 1/1 Running
-oms4-postgres   1/1   Running
-oms5            1/1   Running
+kafka                      1/1   Running
+rabbitmq                   1/1   Running
+mailhog                    1/1   Running
+akhq                       1/1   Running
+prometheus                 1/1   Running
+kube-state-metrics         1/1   Running
+prometheus-node-exporter   1/1   Running
+opensearch-0               1/1   Running
+opensearch-dashboards      1/1   Running
+opensearch-exporter        1/1   Running
+audit-consumer             1/1   Running
+kafka-audit-lag-exporter   1/1   Running
+oms1                       1/1   Running
+oms1-postgres              1/1   Running
+oms2                       1/1   Running
+oms2-operations-consumer   1/1   Running
+oms2-outbox-worker         1/1   Running
+oms2-postgres              1/1   Running
+oms3                       1/1   Running
+oms3-problem-event-worker  1/1   Running
+oms3-problem-event-relay   1/1   Running
+oms3-audit-relay           1/1   Running
+oms3-postgres              1/1   Running
+oms4                       1/1   Running
+oms4-email-worker          1/1   Running
+oms4-problem-event-worker  1/1   Running
+oms4-problem-event-relay   1/1   Running
+oms4-audit-relay           1/1   Running
+oms4-postgres              1/1   Running
+oms5                       1/1   Running
+oms5-postgres              1/1   Running
 ```
 
 `oms3-problem-event-worker` и `oms4-problem-event-worker` читают RabbitMQ queues `problem-events.reprocess` / `problem-events.reprocess.manual` и выполняют повторную обработку Kafka problem events. Production rollout этих workers описан отдельно:
@@ -708,11 +465,11 @@ platform/docs/PROBLEM_EVENT_WORKERS_PRODUCTION_RUNBOOK.md
 kubectl -n oms get svc
 ```
 
-## 9.2. Создать Django Superuser Для OMS2 Admin
+### 8.1. Создать Django superuser для OMS2 admin
 
 После первого разворачивания новой БД нужно создать пользователя для Django admin. Django-проект уже находится в `OMS2`, поэтому команду `django-admin startproject ...` выполнять не нужно.
 
-Создать или обновить superuser `admin/admin` в работающем OMS2 pod:
+Создать или обновить superuser `admin/admin` в работающем OMS2 pod. Это отдельный Django-пользователь OMS2; пароль администратора OMS1 меняется отдельно в разделе 24:
 
 ```powershell
 kubectl -n oms exec deployment/oms2 -- python manage.py shell -c "from django.contrib.auth import get_user_model; User=get_user_model(); u, created = User.objects.get_or_create(username='admin', defaults={'email':'admin@example.local','is_staff':True,'is_superuser':True}); u.is_staff=True; u.is_superuser=True; u.set_password('admin'); u.save(); print('created' if created else 'updated')"
@@ -730,24 +487,57 @@ created
 updated
 ```
 
-После применения Ingress Django admin будет доступен по адресу:
+Django admin станет доступен по адресу:
 
 ```text
 http://oms.local/oms2/admin/
 ```
 
-### 9.3. Сброс dev-контура перед QA-прогоном
+Важно: на этом шаге адрес еще не работает. Он открывается после раздела 9 (записи в hosts) и раздела 10 (применение Gateway API). Проверка Django admin входит в раздел 11.
 
-Перед приёмкой данных операторов и исполнителей схемы OMS1, OMS2 и OMS5 пересоздаются скриптом `platform/docs/qa/reset_dev_data.py`. Скрипт работает только с Kind-кластером (`kind` или `oms-cluster` в контексте) и namespace `oms`, требует `ALLOW_DEV_RESET=yes` и подтверждение `RESET`, не удаляет secrets, PVC, deployments и не трогает базы OMS3 и OMS4.
+### 8.2. Запустить Node-RED
+
+Node-RED работает вне kind отдельным Docker-контейнером. Контейнер подключается к Docker-сети `kind`, чтобы видеть NodePort RabbitMQ на узле кластера.
+
+Создать контейнер. Volume `node_red_data` хранит flows, credentials и установленные модули, поэтому пересоздание контейнера без удаления volume сохраняет настройки:
 
 ```powershell
-$env:ALLOW_DEV_RESET="yes"
-python platform/docs/qa/reset_dev_data.py
+docker run -d -p 1880:1880 -v node_red_data:/data --name mynodered nodered/node-red
 ```
 
-Порядок импорта QA-данных после сброса описан в `docs/qa/OMS5-INT-0003_QA_shifts_import.md`.
+Подключить контейнер к Docker-сети `kind`:
 
-## 10. Настроить локальный DNS через hosts
+```powershell
+docker network connect kind mynodered
+```
+
+Если контейнер уже подключен, Docker вернет `Error response ... already exists in network kind` — это не ошибка.
+
+Проверить:
+
+```powershell
+docker ps --filter "name=mynodered"
+docker inspect mynodered --format='{{json .NetworkSettings.Networks}}'
+```
+
+Ожидаемо: контейнер в состоянии `Up`, в JSON сетей есть ключ `kind` с адресом вида `172.18.0.2`. Если есть только `bridge`, команда `docker network connect kind mynodered` не выполнилась: повторить её отдельной строкой. UI доступен по `http://localhost:1880`.
+
+Получить данные для настройки RabbitMQ-узла:
+
+```powershell
+docker inspect oms-cluster-control-plane --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
+kubectl -n oms get svc rabbitmq
+```
+
+Ожидаемо: IP узла kind и сервис `rabbitmq` типа `NodePort` с портами `5672:32124/TCP,15672:31252/TCP`.
+
+Дальнейшая настройка - установка модуля AMQP, импорт flow, настройка узла `RabbitMQ OMS Broker` (`Host` = IP узла, `Port` = `32124`, `Virtual Host` = `/`, `oms` / `oms`), модуль Dashboard - описана в `platform/docs/NODE_RED_KIND_SETUP.md`.
+
+Панель problem events обращается к `oms.local`, поэтому импорт dashboard-flow имеет смысл после раздела 10.
+
+Инфраструктура и сервисы развернуты. Дальше — hosts (9), Gateway API (10) и проверка доступа (11). Точка завершения развертывания нового кластера — раздел 11.1.
+
+## 9. Настроить локальный DNS через hosts
 
 Откройте файл от имени администратора:
 
@@ -762,6 +552,7 @@ C:\Windows\System32\drivers\etc\hosts
 127.0.0.1 prometheus.oms.local
 127.0.0.1 kafka.oms.local
 127.0.0.1 rabbitmq.oms.local
+127.0.0.1 mailhog.oms.local
 ```
 
 Проверить:
@@ -771,70 +562,91 @@ ping oms.local
 ping prometheus.oms.local
 ping kafka.oms.local
 ping rabbitmq.oms.local
+ping mailhog.oms.local
 ```
 
 Должно резолвиться в `127.0.0.1`.
 
-## 11. Применить Ingress
+## 10. Применить Gateway API
 
 ```powershell
-kubectl apply -f platform/k8s/ingress.yaml
-kubectl -n oms get ingress
+kubectl apply -f platform/k8s/gateway/
+kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
+```
+
+Проверить:
+
+```powershell
+kubectl get gatewayclass eg
+kubectl -n oms get gateway,httproute
 ```
 
 Ожидаемо:
 
 ```text
-oms-ingress          nginx   oms.local
-prometheus-ingress   nginx   prometheus.oms.local
-kafka-ui-ingress     nginx   kafka.oms.local
-rabbitmq-ingress     nginx   rabbitmq.oms.local
+NAME   CONTROLLER                                      ACCEPTED   AGE
+eg     gateway.envoyproxy.io/gatewayclass-controller   True       ...
+
+NAME          CLASS   ADDRESS   PROGRAMMED   AGE
+oms-gateway   eg      ...       True         ...
+
+NAME         HOSTNAMES                  AGE
+kafka-ui     ["kafka.oms.local"]        ...
+mailhog      ["mailhog.oms.local"]      ...
+oms-web      ["oms.local"]              ...
+prometheus   ["prometheus.oms.local"]   ...
+rabbitmq     ["rabbitmq.oms.local"]     ...
 ```
 
-## 12. Проверить доступ без port-forward
+Маршруты заданы в `platform/k8s/gateway/httproutes.yaml`, CORS для API - в `platform/k8s/gateway/securitypolicy-cors.yaml`.
+
+Устройство Gateway API, порядок установки и проверки описаны в `platform/docs/GATEWAY_API.md`.
+
+## 11. Проверить доступ без port-forward
 
 Теперь отдельные терминалы с `kubectl port-forward` не нужны.
 
 Проверить health endpoints:
 
 ```powershell
-curl http://oms.local/oms1/health
-curl http://oms.local/oms2/health/
-curl http://oms.local/oms3/health
-curl http://oms.local/oms3/health/
-curl http://oms.local/oms4/health
-curl http://oms.local/oms4/health/
-curl http://oms.local/oms5/health
-curl http://oms.local/oms5/health/
-curl http://prometheus.oms.local/-/ready
-curl http://kafka.oms.local
-curl http://rabbitmq.oms.local
+curl.exe http://oms.local/oms1/health
+curl.exe http://oms.local/oms2/health/
+curl.exe http://oms.local/oms3/health
+curl.exe http://oms.local/oms3/health/
+curl.exe http://oms.local/oms4/health
+curl.exe http://oms.local/oms4/health/
+curl.exe http://oms.local/oms5/health
+curl.exe http://oms.local/oms5/health/
+curl.exe http://prometheus.oms.local/-/ready
+curl.exe -i http://kafka.oms.local
+curl.exe http://rabbitmq.oms.local
+curl.exe http://mailhog.oms.local
 ```
 
 Проверить liveness endpoints:
 
 ```powershell
-curl http://oms.local/oms1/health/live
-curl http://oms.local/oms2/health/live/
-curl http://oms.local/oms3/health/live
-curl http://oms.local/oms3/health/live/
-curl http://oms.local/oms4/health/live
-curl http://oms.local/oms4/health/live/
-curl http://oms.local/oms5/health/live
-curl http://oms.local/oms5/health/live/
+curl.exe http://oms.local/oms1/health/live
+curl.exe http://oms.local/oms2/health/live/
+curl.exe http://oms.local/oms3/health/live
+curl.exe http://oms.local/oms3/health/live/
+curl.exe http://oms.local/oms4/health/live
+curl.exe http://oms.local/oms4/health/live/
+curl.exe http://oms.local/oms5/health/live
+curl.exe http://oms.local/oms5/health/live/
 ```
 
 Проверить readiness endpoints с проверкой зависимостей:
 
 ```powershell
-curl http://oms.local/oms1/health/ready
-curl http://oms.local/oms2/health/ready/
-curl http://oms.local/oms3/health/ready
-curl http://oms.local/oms3/health/ready/
-curl http://oms.local/oms4/health/ready
-curl http://oms.local/oms4/health/ready/
-curl http://oms.local/oms5/health/ready
-curl http://oms.local/oms5/health/ready/
+curl.exe http://oms.local/oms1/health/ready
+curl.exe http://oms.local/oms2/health/ready/
+curl.exe http://oms.local/oms3/health/ready
+curl.exe http://oms.local/oms3/health/ready/
+curl.exe http://oms.local/oms4/health/ready
+curl.exe http://oms.local/oms4/health/ready/
+curl.exe http://oms.local/oms5/health/ready
+curl.exe http://oms.local/oms5/health/ready/
 ```
 
 Ожидаемые ответы:
@@ -859,51 +671,86 @@ curl http://oms.local/oms5/health/ready/
 {"status":"ok","service":"OMS5"}
 ```
 
-## 13. Основные API через Ingress
-
-### OMS1 Auth
+Проверить Django admin OMS2:
 
 ```powershell
-curl http://oms.local/oms1/health
+curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: oms.local" http://127.0.0.1/oms2/admin/
 ```
 
-Получить пользовательский JWT:
+Ожидаемо: `302` (редирект на страницу входа `/oms2/admin/login/`). Если получен `000`, Gateway еще не применен: проверить `kubectl -n oms get gateway,httproute` и `kubectl -n envoy-gateway-system get svc`.
+
+### 11.1. Кластер создан
+
+Если все pod-ы `1/1 Running`, Gateway `Programmed=True`, а health/live/ready endpoints вернули `200`, развертывание нового кластера завершено. Дальше — проверка API (12), Postman (13) и обслуживание (14+).
+
+Смена паролей и secrets в эту точку не входит: она описана в разделе 24.
+
+## 12. Основные API через Gateway
+
+### OMS1 auth
+
+Проверить health:
 
 ```powershell
-curl -X POST http://oms.local/oms1/auth/token -H "Content-Type: application/json" -d '{"username":"admin","password":"admin"}'
+curl.exe http://oms.local/oms1/health
 ```
 
-### OMS2 Employee
+Получить пользовательский JWT. Пароль `admin` задается переменной `ADMIN_INITIAL_PASSWORD` в `.env.k8s.oms1`; сочетание `admin/admin` работает только на пустой базе с дефолтным seed.
 
 ```powershell
-curl http://oms.local/oms2/api/employees/
+$adminPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^ADMIN_INITIAL_PASSWORD=' }) -replace '^ADMIN_INITIAL_PASSWORD=', ''
+$body = @{username="admin";password=$adminPassword} | ConvertTo-Json -Compress
+$token = (curl.exe -s -X POST http://oms.local/oms1/auth/token -H "Content-Type: application/json" -d $body | ConvertFrom-Json).access_token
+$token
+```
+
+Ответ содержит `access_token`, `token_type` и `expires_at`; поля `expires_in` нет. Токен действует один час.
+
+### OMS2 employee
+
+OMS2 API требует пользовательский JWT в заголовке `Authorization`:
+
+```powershell
+curl.exe -s -H "Authorization: Bearer $token" http://oms.local/oms2/api/employees/
 ```
 
 Создать сотрудника:
 
 ```powershell
-curl -X POST http://oms.local/oms2/api/employees/ -H "Content-Type: application/json" -d '{"surname":"Иванов","firstname":"Иван","patronymic":"Иванович","personnel_number":"EMP-0001","gender":"M"}'
+$employee = @{surname="Иванов";firstname="Иван";patronymic="Иванович";gender="M"} | ConvertTo-Json -Compress
+curl.exe -s -X POST http://oms.local/oms2/api/employees/ -H "Content-Type: application/json" -H "Authorization: Bearer $token" -d $employee
 ```
 
-### OMS3 Reports
+Поле `personnel_number` в создании сотрудника не участвует: оно задается отдельно в work period. Допустимые значения `gender`: `M`, `F`, `U`.
+
+### OMS3 reports
+
+OMS3 принимает только отчет `shifts`; поля называются `reportType` и `filter` (camelCase). Отчет `employee_summary` в текущей версии не реализован и останется в статусе `queued`.
 
 ```powershell
-curl -X POST http://oms.local/oms3/reports -H "Content-Type: application/json" -d '{"report_type":"employee_summary","period_from":"2026-01-01","period_to":"2026-01-31","filters":{}}'
+$report = @{reportType="shifts";filter=@{startsAtFrom="2026-01-01T00:00:00Z";startsAtTo="2026-01-31T23:59:59Z"}} | ConvertTo-Json -Compress -Depth 5
+curl.exe -s -i -X POST http://oms.local/oms3/reports -H "Content-Type: application/json" -d $report
 ```
 
-### OMS4 Notifications
+Ожидаемо: `202 Accepted`, заголовок `Location: /api/v1/report-tasks/<task_id>` и `retry-after: 5`. Статус задачи проверять через `GET /api/v1/report-tasks/<task_id>`.
+
+### OMS4 notifications
 
 ```powershell
-curl -X POST http://oms.local/oms4/notifications/email -H "Content-Type: application/json" -d '{"to":"user@example.com","subject":"Test","body":"Test message"}'
+curl.exe -s -X POST http://oms.local/oms4/notifications/email -H "Content-Type: application/json" -d '{"to":"user@example.com","subject":"Test","body":"Test message"}'
 ```
 
-### OMS5 Operations
+Ожидаемо: `200 OK`. Очередь `oms4.email.send` разбирает `oms4-email-worker`, письмо появляется в MailHog UI `http://mailhog.oms.local` (или `http://localhost:8025` после `kubectl -n oms port-forward service/mailhog 8025:8025`).
+
+### OMS5 operations
 
 ```powershell
-curl -X POST http://oms.local/oms5/clients -H "Content-Type: application/json" -d '{"name":"ООО Клиент","external_id":"CLIENT-0001"}'
+curl.exe -s -X POST http://oms.local/oms5/clients -H "Content-Type: application/json" -d '{"name":"ООО Клиент","external_id":"CLIENT-0001"}'
 ```
 
-## 14. Postman
+Ожидаемо: `201 Created`. OMS5 не требует JWT для создания клиента.
+
+## 13. Postman
 
 В проекте есть коллекция:
 
@@ -911,7 +758,7 @@ curl -X POST http://oms.local/oms5/clients -H "Content-Type: application/json" -
 platform/contracts/postman_oms_microservices_collection.json
 ```
 
-Для работы через Ingress в Postman можно заменить collection variables:
+Для работы через Gateway в Postman можно заменить collection variables:
 
 ```text
 oms1_base_url = http://oms.local/oms1
@@ -921,7 +768,7 @@ oms4_base_url = http://oms.local/oms4
 oms5_base_url = http://oms.local/oms5
 ```
 
-## 15. Постоянные Данные OMS1, OMS2, OMS3, OMS4 И OMS5 Postgres
+## 14. Постоянные данные OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres
 
 OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres используют статические `PersistentVolume`, которые хранят данные не внутри pod и не внутри временного local-path volume kind, а в host-папках проекта:
 
@@ -967,40 +814,15 @@ pod:       /var/lib/postgresql/data
 ### Проверить PVC/PV
 
 ```powershell
-kubectl -n oms get pvc oms1-postgres-data
-kubectl -n oms get pvc oms2-postgres-data
-kubectl -n oms get pvc oms3-postgres-data
-kubectl -n oms get pvc oms4-postgres-data
-kubectl -n oms get pvc oms5-postgres-data
-kubectl -n oms get pvc oms3-reports-data
-kubectl get pv oms1-postgres-data-pv
-kubectl get pv oms2-postgres-data-pv
-kubectl get pv oms3-postgres-data-pv
-kubectl get pv oms4-postgres-data-pv
-kubectl get pv oms5-postgres-data-pv
-kubectl get pv oms3-reports-data-pv
-kubectl get pv oms1-postgres-data-pv -o yaml
-kubectl get pv oms2-postgres-data-pv -o yaml
+kubectl -n oms get pvc
+kubectl get pv -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,CLAIM:.spec.claimRef.name,HOSTPATH:.spec.hostPath.path'
 ```
 
-Ожидаемо:
+Ожидаемо: семь PVC (`oms1-postgres-data` ... `oms5-postgres-data`, `oms3-reports-data`, `data-opensearch-0`) и семь PV в статусе `Bound`. У шести статических PV в колонке `HOSTPATH` пути `/mnt/oms-data/oms1-postgres-data` ... `/mnt/oms-data/oms3-reports-data`, то есть данные идут на host, а не внутрь kind node. У динамического PV для `data-opensearch-0` в `HOSTPATH` будет путь вида `/var/local-path-provisioner/pvc-..._oms_data-opensearch-0`: его создает local-path provisioner из StorageClass `standard`.
 
-```text
-oms1-postgres-data   Bound
-oms2-postgres-data   Bound
-oms3-postgres-data   Bound
-oms4-postgres-data   Bound
-oms5-postgres-data   Bound
-oms3-reports-data    Bound
-oms1-postgres-data-pv   Bound
-oms2-postgres-data-pv   Bound
-oms3-postgres-data-pv   Bound
-oms4-postgres-data-pv   Bound
-oms5-postgres-data-pv   Bound
-oms3-reports-data-pv    Bound
-```
+Полный YAML отдельного PV (`kubectl get pv <name> -o yaml`) для проверки не нужен. Он полезен только когда надо разобрать детали: `reclaimPolicy`, `nodeAffinity`, фактический `hostPath`.
 
-### Проверить Файлы На Host
+### Проверить файлы на host
 
 ```powershell
 Get-ChildItem -LiteralPath ".runtime\oms1-postgres-data"
@@ -1011,7 +833,7 @@ Get-ChildItem -LiteralPath ".runtime\oms5-postgres-data"
 Get-ChildItem -LiteralPath ".runtime\oms3-reports-data"
 ```
 
-### Проверить Mount Внутри Kind Node
+### Проверить mount внутри kind node
 
 ```powershell
 docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms1-postgres-data
@@ -1022,22 +844,28 @@ docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms5-postgres-data
 docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms3-reports-data
 ```
 
-### Проверить Доступность БД
+### Проверить доступность БД
 
 ```powershell
-kubectl -n oms exec deployment/oms1-postgres -- psql -U oms1 -d oms1 -c "select 1;"
-curl http://oms.local/oms1/health/ready
-kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -c "select 1;"
-curl http://oms.local/oms2/health/ready/
-kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -c "select 1;"
-curl http://oms.local/oms3/health/ready/
-kubectl -n oms exec deployment/oms4-postgres -- psql -U oms4 -d oms4 -c "select 1;"
-curl http://oms.local/oms4/health/ready
-kubectl -n oms exec deployment/oms5-postgres -- psql -U oms5 -d oms5 -c "select 1;"
-curl http://oms.local/oms5/health/ready
+kubectl -n oms exec deployment/oms1-postgres -- psql -U oms1 -d oms1 -t -c "select 1;"
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://oms.local/oms1/health/ready
+kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -t -c "select 1;"
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://oms.local/oms2/health/ready/
+kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -t -c "select 1;"
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://oms.local/oms3/health/ready/
+kubectl -n oms exec deployment/oms4-postgres -- psql -U oms4 -d oms4 -t -c "select 1;"
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://oms.local/oms4/health/ready
+kubectl -n oms exec deployment/oms5-postgres -- psql -U oms5 -d oms5 -t -c "select 1;"
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://oms.local/oms5/health/ready
 ```
 
-### Пересоздание Kind-Кластера Без Потери Данных OMS1, OMS2, OMS3, OMS4 И OMS5
+Ожидаемо: `psql` возвращает `1`, каждый `curl.exe` печатает `200`.
+
+Слеш на конце важен только у OMS2 (Django): без него придет `301` на `/health/ready/`. У OMS1 наоборот: `/health/ready/` со слешем отдаст `307` на `/health/ready`. OMS3-OMS5 отвечают `200` на оба варианта.
+
+Использовать именно `curl.exe`: в PowerShell `curl` - это алиас `Invoke-WebRequest`, и `-w "%{http_code}"` с ним не работает.
+
+### Пересоздание kind-кластера без потери данных OMS1, OMS2, OMS3, OMS4 и OMS5
 
 Данные сохранятся, если не удалять папку:
 
@@ -1072,12 +900,12 @@ kubectl apply -f platform/k8s/kafka-dev.yaml
 kubectl apply -f platform/k8s/rabbitmq-dev.yaml
 kubectl apply -f platform/k8s/prometheus.yaml
 kubectl apply -f OMS2/k8s/postgres.yaml
-kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/service.yaml
+kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
 ```
 
 Postgres pod подключит существующие файлы из `.runtime\oms2-postgres-data` автоматически.
 
-### Ручной Backup Текущего Kind Local-Path Volume
+### Ручной backup текущего kind local-path volume
 
 Если данные еще находятся в старом kind local-path volume, остановить OMS2 и Postgres:
 
@@ -1099,30 +927,11 @@ kubectl -n oms scale deployment/oms2-postgres --replicas=1
 kubectl -n oms scale deployment/oms2 --replicas=1
 ```
 
-## 16. Обновление одного сервиса после изменения кода
+## 15. Правильное завершение работы перед перезагрузкой или выключением ПК
 
-Пример для `OMS1`:
+Если нужно перезагрузить Windows, выйти из Docker Desktop или выключить host PC, не закрывайте Docker Desktop сразу при работающем kind-кластере. Сначала остановите Node-RED, workloads и kind node container. Это снижает риск зависания Docker Desktop на `Quit` и дает Postgres время корректно завершить работу.
 
-```powershell
-docker build -t oms1:latest .\OMS1
-kind load docker-image oms1:latest --name oms-cluster
-kubectl -n oms rollout restart deployment oms1
-kubectl -n oms rollout status deployment oms1
-```
-
-Аналогично для других сервисов:
-
-```powershell
-docker build -t oms2:latest .\OMS2
-kind load docker-image oms2:latest --name oms-cluster
-kubectl -n oms rollout restart deployment oms2
-```
-
-## 16.1. Правильное Завершение Работы Перед Перезагрузкой ПК
-
-Если нужно перезагрузить Windows, выйти из Docker Desktop или выключить host PC, не закрывайте Docker Desktop сразу при работающем kind-кластере. Сначала остановите workloads и kind node container. Это снижает риск зависания Docker Desktop на `Quit` и дает Postgres время корректно завершить работу.
-
-### Вариант A. Остановить Работу И Сохранить Kind-Кластер
+### Вариант A. Остановить работу и сохранить kind-кластер
 
 Используйте этот вариант для обычной перезагрузки ПК. Kubernetes objects сохраняются внутри kind node container, а данные OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres и файлы отчетов OMS3 остаются на host в `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data`, `.runtime\oms5-postgres-data` и `.runtime\oms3-reports-data`.
 
@@ -1145,20 +954,41 @@ kubectl -n oms get pvc
 ```powershell
 kubectl -n oms scale deployment/oms1 --replicas=0
 kubectl -n oms scale deployment/oms2 --replicas=0
+kubectl -n oms scale deployment/oms2-operations-consumer --replicas=0
+kubectl -n oms scale deployment/oms2-outbox-worker --replicas=0
 kubectl -n oms scale deployment/oms3 --replicas=0
 kubectl -n oms scale deployment/oms4 --replicas=0
 kubectl -n oms scale deployment/oms5 --replicas=0
 ```
 
-Остановить инфраструктурные сервисы после приложений:
+Команды `oms2-operations-consumer` и `oms2-outbox-worker` останавливают deployment-ы, которые создают pod-ы `oms2-operations-consumer-78bbc56d8b-*` и `oms2-outbox-worker-84668cfbbf-*`. Масштабировать нужно deployment, а не отдельный pod: удаленный pod deployment создаст заново.
+
+Node-RED работает как отдельный Docker container вне kind и не управляется через `kubectl`:
+
+```powershell
+docker stop mynodered
+docker ps -a --filter "name=mynodered"
+```
+
+Остановить workers, audit pipeline и инфраструктурные сервисы после приложений:
 
 ```powershell
 kubectl -n oms scale deployment/oms3-problem-event-worker --replicas=0
-kubectl -n oms scale deployment/oms4-problem-event-worker --replicas=0
+kubectl -n oms scale deployment/oms3-problem-event-relay --replicas=0
+kubectl -n oms scale deployment/oms3-audit-relay --replicas=0
 kubectl -n oms scale deployment/oms4-email-worker --replicas=0
+kubectl -n oms scale deployment/oms4-problem-event-worker --replicas=0
+kubectl -n oms scale deployment/oms4-problem-event-relay --replicas=0
+kubectl -n oms scale deployment/oms4-audit-relay --replicas=0
+kubectl -n oms scale deployment/audit-consumer --replicas=0
+kubectl -n oms scale deployment/kafka-audit-lag-exporter --replicas=0
+kubectl -n oms scale deployment/opensearch-exporter --replicas=0
+kubectl -n oms scale deployment/opensearch-dashboards --replicas=0
+kubectl -n oms scale statefulset/opensearch --replicas=0
 kubectl -n oms scale deployment/akhq --replicas=0
-kubectl -n oms scale deployment/kafka --replicas=0
+kubectl -n oms scale statefulset/kafka --replicas=0
 kubectl -n oms scale deployment/rabbitmq --replicas=0
+kubectl -n oms scale deployment/mailhog --replicas=0
 kubectl -n oms scale deployment/prometheus --replicas=0
 kubectl -n oms scale deployment/kube-state-metrics --replicas=0
 kubectl -n oms scale deployment/oms1-postgres --replicas=0
@@ -1166,12 +996,16 @@ kubectl -n oms scale deployment/oms2-postgres --replicas=0
 kubectl -n oms scale deployment/oms3-postgres --replicas=0
 kubectl -n oms scale deployment/oms4-postgres --replicas=0
 kubectl -n oms scale deployment/oms5-postgres --replicas=0
+
+# DaemonSet нельзя остановить через scale deployment и нельзя вернуть
+# командой kubectl scale deployment --all. При запуске его нужно
+# применить заново по разделу 16.4.
 kubectl -n oms delete daemonset prometheus-node-exporter
-$kafkaTopicsInitStatus = kubectl -n oms get job kafka-topics-init -o jsonpath="{.status.succeeded}" 2>$null
-if ($kafkaTopicsInitStatus -eq "1") { kubectl -n oms delete job kafka-topics-init --wait=true }
 ```
 
-Команда удаляет завершившийся одноразовый `kafka-topics-init` Job вместе с pod `kafka-topics-init-*`. Масштабирование Deployment-ов не удаляет Job и его завершившийся pod автоматически.
+Kafka — это StatefulSet, поэтому `kubectl -n oms scale deployment --all --replicas=0` её не остановит. Команда выше выключает её отдельно, а PVC `data-kafka-0` сохраняет топики, сообщения и offsets consumer-групп между запусками.
+
+`prometheus-node-exporter` — это DaemonSet, а не Deployment. Команда `kubectl -n oms scale deployment --all --replicas=1` из раздела 16.5 не восстанавливает его и не запускает pod node-exporter. Если после запуска пропустить раздел 16.4, Prometheus останется без метрик `node_cpu_seconds_total` и `node_memory_*`. В Freelens графики Cluster CPU/Memory будут пустыми, а в логах появится `Metrics not available`. Метрики `kubectl top` при этом продолжат работать, потому что их отдает `metrics-server`, а не Prometheus.
 
 Дождаться удаления pod-ов в namespace `oms`:
 
@@ -1193,7 +1027,7 @@ docker ps -a --filter "name=oms-cluster-control-plane"
 
 После этого можно делать `Quit` в Docker Desktop или перезагружать Windows.
 
-### Вариант B. Полностью Удалить Kind-Кластер
+### Вариант B. Полностью удалить kind-кластер
 
 Используйте этот вариант, если кластер нужно пересоздать с нуля или Docker Desktop нестабилен. Kubernetes objects будут удалены, но данные OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres, а также файлы отчетов OMS3 сохранятся, если не удалять папки `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data`, `.runtime\oms5-postgres-data` и `.runtime\oms3-reports-data`.
 
@@ -1203,6 +1037,8 @@ kubectl config use-context kind-oms-cluster
 kubectl -n oms scale deployment/oms1 --replicas=0
 kubectl -n oms scale deployment/oms1-postgres --replicas=0
 kubectl -n oms scale deployment/oms2 --replicas=0
+kubectl -n oms scale deployment/oms2-operations-consumer --replicas=0
+kubectl -n oms scale deployment/oms2-outbox-worker --replicas=0
 kubectl -n oms scale deployment/oms2-postgres --replicas=0
 kubectl -n oms scale deployment/oms3 --replicas=0
 kubectl -n oms scale deployment/oms3-postgres --replicas=0
@@ -1210,12 +1046,13 @@ kubectl -n oms scale deployment/oms4 --replicas=0
 kubectl -n oms scale deployment/oms4-postgres --replicas=0
 kubectl -n oms scale deployment/oms5 --replicas=0
 kubectl -n oms scale deployment/oms5-postgres --replicas=0
+docker stop mynodered
 kind delete cluster --name oms-cluster
 ```
 
-После удаления кластера можно выходить из Docker Desktop или перезагружать ПК. Для следующего запуска создайте кластер заново по шагам 4-11 или быстрому сценарию из раздела 24.
+После удаления кластера можно выходить из Docker Desktop или перезагружать ПК. Для следующего запуска создайте кластер заново по шагам 4-10 или быстрому сценарию из раздела 23.
 
-### Если Docker Desktop Уже Завис На Quit
+### Если Docker Desktop уже завис на quit
 
 Если Docker Desktop уже завис и Docker CLI возвращает `500 Internal Server Error` для `dockerDesktopLinuxEngine`, значит backend находится в полузавершенном состоянии. Попробуйте в отдельном PowerShell:
 
@@ -1240,11 +1077,11 @@ kind get clusters
 
 Важно: перед удалением кластера сохраните `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` в `.env.k8s.oms1` по инструкции выше. Не удаляйте `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data`, `.runtime\oms5-postgres-data` и `.runtime\oms3-reports-data`, если нужно сохранить базы данных и файлы отчетов OMS1, OMS2, OMS3, OMS4 и OMS5.
 
-## 17. Запуск После Перезагрузки Компьютера Или Docker Desktop
+## 16. Запуск после перезагрузки компьютера или Docker Desktop
 
 После перезагрузки Windows или Docker Desktop kind-кластер может быть остановлен вместе с Docker container `oms-cluster-control-plane`.
 
-### 17.1. Проверить Docker И Kind
+### 16.1. Проверить Docker и kind
 
 ```powershell
 docker ps
@@ -1266,9 +1103,9 @@ kind-oms-cluster
 kubectl config use-context kind-oms-cluster
 ```
 
-Если `kind get clusters` не показывает `oms-cluster`, кластер удален или Docker потерял контейнер kind node. Нужно создать кластер заново по шагам 4-11 или выполнить быстрый сценарий из раздела 24.
+Если `kind get clusters` не показывает `oms-cluster`, кластер удален или Docker потерял контейнер kind node. Нужно создать кластер заново по шагам 4-10 или выполнить быстрый сценарий из раздела 23.
 
-### 17.2. Поднять Существующий Kind Node Container
+### 16.2. Поднять существующий kind node container
 
 Проверить состояние kind node container:
 
@@ -1318,31 +1155,84 @@ NAME                        STATUS   ROLES           AGE   VERSION
 oms-cluster-control-plane   Ready    control-plane   ...   ...
 ```
 
-### 17.3. Проверить И Дождаться Системных Pod
+### 16.3. Проверить и дождаться системных pod
 
 ```powershell
 kubectl get pods -A
-kubectl -n ingress-nginx wait --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
+kubectl wait -n envoy-gateway-system --for=condition=Available deployment/envoy-gateway --timeout=180s
 kubectl get nodes --no-headers | Where-Object { $_ -notmatch ' Ready ' } | ForEach-Object { throw "Kubernetes node is not Ready: $_" }
-kubectl apply -f platform/k8s/prometheus.yaml
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
 kubectl -n kube-system patch deployment metrics-server --type='strategic' -p='{"spec":{"template":{"spec":{"containers":[{"name":"metrics-server","args":["--cert-dir=/tmp","--secure-port=10250","--kubelet-preferred-address-types=InternalIP,Hostname","--kubelet-use-node-status-port","--kubelet-insecure-tls","--metric-resolution=15s"]}]}}}}'
+kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+```
+
+`metrics-server` отвечает за `kubectl top` и live-потребление pod/node. Графики Cluster CPU/Memory в Freelens строятся по Prometheus, поэтому одного `metrics-server` недостаточно. Prometheus и node-exporter восстанавливаются отдельным шагом 16.4.
+
+### 16.4. Восстановить Prometheus и метрики для Freelens
+
+`prometheus-node-exporter` - это DaemonSet. При остановке из раздела 15 он удаляется, а `kubectl scale deployment --all` не создает его заново. Без node-exporter Prometheus не получает метрики `node_cpu_seconds_total` и `node_memory_*`, поэтому Freelens показывает пустые графики Cluster CPU/Memory или `Metrics not available`. Deployment-ы `prometheus` и `kube-state-metrics` тоже могли остаться с replicas `0`.
+
+Применить manifest и дождаться rollout:
+
+```powershell
+kubectl apply -f platform/k8s/prometheus.yaml
 kubectl -n oms rollout status deployment/prometheus --timeout=180s
 kubectl -n oms rollout status deployment/kube-state-metrics --timeout=180s
 kubectl -n oms rollout status daemonset/prometheus-node-exporter --timeout=180s
-kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
-$kafkaTopicsInitStatus = kubectl -n oms get job kafka-topics-init -o jsonpath="{.status.succeeded}" 2>$null
-if ($kafkaTopicsInitStatus -eq "1") { kubectl -n oms delete job kafka-topics-init --wait=true }
-kubectl -n oms get pods
 ```
 
-### 17.4. Запустить Все Workloads Повторно
+Проверить, что DaemonSet создал pod, а service получил endpoint:
 
-Если namespace и deployments существуют, поднять replicas всех deployment-ов обратно до `1`. Это обязательно после корректного завершения из пункта 16.1, потому что там deployments были остановлены через `scale --replicas=0`. Команда `deployment --all` включает все PostgreSQL deployment-ы, OMS-сервисы, workers и системные приложения namespace `oms`.
+```powershell
+kubectl -n oms get ds prometheus-node-exporter
+kubectl -n oms get pods -l app=prometheus-node-exporter
+kubectl -n oms get endpointslice -l kubernetes.io/service-name=prometheus-node-exporter
+```
+
+Ожидаемо: `DESIRED` и `READY` равны `1`, pod в состоянии `Running`, в `ENDPOINTS` указан адрес вида `<pod-ip>:9100`, а не `<none>`.
+
+Проверить, что Prometheus получает метрики узла:
+
+```powershell
+kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/-/ready"
+kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v1/query?query=count(node_memory_MemTotal_bytes)"
+kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v1/query?query=count(node_cpu_seconds_total)"
+```
+
+Ожидаемо: readiness возвращает `Prometheus Server is Ready.`. `count(node_memory_MemTotal_bytes)` возвращает `1`, то есть Prometheus видит единственный узел kind-кластера. `count(node_cpu_seconds_total)` возвращает непустой result; его значение равно числу CPU-series и не должно быть `0` или пустым. В Freelens графики Cluster CPU/Memory заполняются в течение 1-2 минут.
+
+### 16.5. Запустить все workloads повторно
+
+Если namespace и deployments существуют, поднять replicas всех deployment-ов обратно до `1`. Это обязательно после корректного завершения из пункта 15, потому что там deployments были остановлены через `scale --replicas=0`. Команда `deployment --all` включает все PostgreSQL deployment-ы, OMS-сервисы, workers и системные приложения namespace `oms`.
 
 ```powershell
 kubectl -n oms scale deployment --all --replicas=1
 kubectl -n oms wait --for=condition=available deployment --all --timeout=300s
+```
+
+OpenSearch и Kafka — это StatefulSet, поэтому `deployment --all` их не поднимает. Вернуть их отдельно и дождаться готовности:
+
+```powershell
+kubectl -n oms scale statefulset/opensearch --replicas=1
+kubectl -n oms rollout status statefulset/opensearch --timeout=300s
+kubectl -n oms scale statefulset/kafka --replicas=1
+kubectl -n oms rollout status statefulset/kafka --timeout=300s
+```
+
+`oms2-operations-consumer` и `oms2-outbox-worker` входят в `deployment --all`. Если нужно поднять или проверить их отдельно:
+
+```powershell
+kubectl -n oms scale deployment/oms2-operations-consumer --replicas=1
+kubectl -n oms scale deployment/oms2-outbox-worker --replicas=1
+kubectl -n oms rollout status deployment/oms2-operations-consumer --timeout=180s
+kubectl -n oms rollout status deployment/oms2-outbox-worker --timeout=180s
+```
+
+Если DaemonSet `prometheus-node-exporter` отсутствует, применить manifest еще раз и дождаться rollout:
+
+```powershell
+kubectl apply -f platform/k8s/prometheus.yaml
+kubectl -n oms rollout status daemonset/prometheus-node-exporter --timeout=180s
 ```
 
 Если перед запуском `kubectl -n oms get pods` показывает:
@@ -1377,6 +1267,8 @@ prometheus-...      1/1   Running
 kube-state-metrics-... 1/1 Running
 oms1-...            1/1   Running
 oms2-...            1/1   Running
+oms2-operations-consumer-... 1/1 Running
+oms2-outbox-worker-... 1/1 Running
 oms2-postgres-...   1/1   Running
 oms3-...            1/1   Running
 oms3-postgres-...   1/1   Running
@@ -1392,6 +1284,7 @@ prometheus-node-exporter-... 1/1 Running
 kubectl apply -f platform/k8s/namespace.yaml
 kubectl apply -f platform/k8s/kafka-dev.yaml
 kubectl apply -f platform/k8s/rabbitmq-dev.yaml
+kubectl apply -f platform/k8s/mailhog.yaml
 kubectl apply -f platform/k8s/kafka-ui.yaml
 kubectl apply -f platform/k8s/prometheus.yaml
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
@@ -1401,6 +1294,8 @@ $oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
 $oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
 $oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
+$oms2PersonalEncryptionKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_DATA_ENCRYPTION_KEY=' }) -replace '^PERSON_DATA_ENCRYPTION_KEY=', ''
+$oms2PersonalHmacKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_IDENTIFIER_HMAC_KEY=' }) -replace '^PERSON_IDENTIFIER_HMAC_KEY=', ''
 $oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_POSTGRES_PASSWORD=' }) -replace '^OMS3_POSTGRES_PASSWORD=', ''
 $oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
 $oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
@@ -1416,6 +1311,8 @@ kubectl -n oms create secret generic oms2-secret `
   --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
   --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
   --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
+  --from-literal=PERSON_DATA_ENCRYPTION_KEY="$oms2PersonalEncryptionKey" `
+  --from-literal=PERSON_IDENTIFIER_HMAC_KEY="$oms2PersonalHmacKey" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
@@ -1433,29 +1330,53 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f OMS1/k8s/
-kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/service.yaml
+kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
 kubectl apply -f OMS3/k8s/
 kubectl apply -f OMS4/k8s/configmap.yaml -f OMS4/k8s/postgres.yaml -f OMS4/k8s/deployment.yaml -f OMS4/k8s/service.yaml
 kubectl apply -f OMS5/k8s/
-kubectl apply -f platform/k8s/ingress.yaml
+kubectl apply -f platform/k8s/gateway/
+kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
 ```
 
-### 17.5. Проверить Ingress И Hosts
+### 16.6. Проверить Gateway и hosts
 
 ```powershell
 ping oms.local
-kubectl -n ingress-nginx get pods
-kubectl -n oms get ingress
-curl http://oms.local/oms1/health
-curl http://oms.local/oms2/health/
-curl http://oms.local/oms3/health/ready
-curl http://oms.local/oms4/health/ready
-curl http://oms.local/oms5/health/ready
+kubectl -n envoy-gateway-system get pods
+kubectl -n oms get gateway,httproute
+curl.exe http://oms.local/oms1/health
+curl.exe http://oms.local/oms2/health/
+curl.exe http://oms.local/oms3/health/ready
+curl.exe http://oms.local/oms4/health/ready
+curl.exe http://oms.local/oms5/health/ready
 ```
 
-## 18. Управление Kubernetes, Kind, Kafka, Ingress И Pod
+### 16.7. Запустить Node-RED
 
-### 18.1. Kubernetes Context
+Node-RED работает вне kind как отдельный Docker container `mynodered`:
+
+```powershell
+docker start mynodered
+docker ps --filter "name=mynodered"
+curl.exe -s -o NUL -w "%{http_code}`n" http://localhost:1880/ops/problem-events
+```
+
+Если контейнера нет (после чистого развертывания или удаления), создать его по разделу 8.3.
+
+Ожидаемо: container в состоянии `Up ... (healthy)`, HTTP `200`.
+
+Если после полного удаления и пересоздания кластера `docker start` завершается ошибкой `network kind not found`, подключить контейнер к новой сети и запустить снова:
+
+```powershell
+docker network connect kind mynodered
+docker start mynodered
+```
+
+`docker network connect` для уже подключенного контейнера возвращает ошибку `already exists`; это нормально.
+
+## 17. Управление Kubernetes, kind, Kafka, Gateway и pod
+
+### 17.1. Kubernetes context
 
 Посмотреть context:
 
@@ -1470,7 +1391,7 @@ kubectl config current-context
 kubectl config use-context kind-oms-cluster
 ```
 
-### 18.2. Kind Cluster
+### 17.2. kind cluster
 
 Посмотреть clusters:
 
@@ -1504,7 +1425,7 @@ kubectl get nodes
 kind delete cluster --name oms-cluster
 ```
 
-### 18.3. Namespace OMS
+### 17.3. Namespace OMS
 
 Создать или обновить namespace:
 
@@ -1539,32 +1460,37 @@ kubectl -n oms rollout restart deployment --all
 kubectl -n oms rollout status deployment --all --timeout=300s
 ```
 
-### 18.4. Kafka
+### 17.4. Kafka
 
 Применить Kafka manifest:
 
 ```powershell
+# Только при обновлении кластера, где Kafka ещё была Deployment.
+# На новом кластере команда не нужна и ничего не удалит.
+kubectl -n oms delete deployment/kafka --ignore-not-found
 kubectl apply -f platform/k8s/kafka-dev.yaml
 ```
+
+Kafka теперь StatefulSet с PVC `data-kafka-0`. Если в кластере остался старый Deployment `kafka`, удалите его до apply: Service не должен одновременно выбирать pod-ы Deployment и StatefulSet. Данные старого pod в `/tmp` не переносятся; топики пересоздаёт init-контейнер audit-consumer.
 
 Перезапустить Kafka:
 
 ```powershell
-kubectl -n oms rollout restart deployment/kafka
-kubectl -n oms rollout status deployment/kafka
+kubectl -n oms rollout restart statefulset/kafka
+kubectl -n oms rollout status statefulset/kafka
 ```
 
 Остановить Kafka:
 
 ```powershell
-kubectl -n oms scale deployment/kafka --replicas=0
+kubectl -n oms scale statefulset/kafka --replicas=0
 ```
 
 Запустить Kafka:
 
 ```powershell
-kubectl -n oms scale deployment/kafka --replicas=1
-kubectl -n oms rollout status deployment/kafka
+kubectl -n oms scale statefulset/kafka --replicas=1
+kubectl -n oms rollout status statefulset/kafka
 ```
 
 Проверить Kafka pod и service:
@@ -1572,10 +1498,10 @@ kubectl -n oms rollout status deployment/kafka
 ```powershell
 kubectl -n oms get pods -l app=kafka
 kubectl -n oms get svc kafka
-kubectl -n oms logs deployment/kafka --tail=100
+kubectl -n oms logs statefulset/kafka --tail=100
 ```
 
-### 18.4.1. Kafka UI Через AKHQ
+### 17.4.1. Kafka UI через AKHQ
 
 Применить AKHQ manifest:
 
@@ -1591,13 +1517,13 @@ kubectl -n oms get pods -l app=akhq
 kubectl -n oms get svc akhq
 ```
 
-AKHQ подключается к Kafka service `kafka:9092`. Через Ingress UI доступен по адресу:
+AKHQ подключается к Kafka service `kafka:9092`. Через Gateway UI доступен по адресу:
 
 ```text
 http://kafka.oms.local
 ```
 
-### 18.4.2. RabbitMQ Management UI
+### 17.4.2. RabbitMQ management UI
 
 RabbitMQ использует image `rabbitmq:3.13-management`, поэтому management UI уже встроен в pod и открыт service port `15672`.
 
@@ -1607,7 +1533,7 @@ RabbitMQ использует image `rabbitmq:3.13-management`, поэтому m
 kubectl -n oms get svc rabbitmq
 ```
 
-Через Ingress UI доступен по адресу:
+Через Gateway UI доступен по адресу:
 
 ```text
 http://rabbitmq.oms.local
@@ -1620,7 +1546,7 @@ user: oms
 password: oms
 ```
 
-### 18.4.3. Prometheus И Метрики Для Freelens
+### 17.4.3. Prometheus и метрики для Freelens
 
 Применить Prometheus manifest:
 
@@ -1644,7 +1570,7 @@ kubectl top nodes
 kubectl top pods -A
 ```
 
-Проверить targets Prometheus через Ingress:
+Проверить targets Prometheus через Gateway:
 
 ```text
 http://prometheus.oms.local/targets
@@ -1653,7 +1579,7 @@ http://prometheus.oms.local/targets
 Проверить readiness:
 
 ```powershell
-curl http://prometheus.oms.local/-/ready
+curl.exe http://prometheus.oms.local/-/ready
 ```
 
 Проверить наличие метрик состояния workloads:
@@ -1678,6 +1604,35 @@ kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v
 kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v1/query?query=container_memory_working_set_bytes%7Bpod_name%21%3D%22%22%2Ccontainer_name%21%3D%22%22%7D"
 ```
 
+Если графики Cluster CPU/Memory в Freelens пустые или в логах есть `Metrics not available`, проверить DaemonSet node-exporter и его endpoints:
+
+```powershell
+kubectl -n oms get ds prometheus-node-exporter
+kubectl -n oms get pods -l app=prometheus-node-exporter
+kubectl -n oms get endpointslice -l kubernetes.io/service-name=prometheus-node-exporter
+```
+
+Если DaemonSet не найден (`NotFound`) или в `ENDPOINTS` стоит `<none>`, применить manifest заново:
+
+```powershell
+kubectl apply -f platform/k8s/prometheus.yaml
+kubectl -n oms rollout status daemonset/prometheus-node-exporter --timeout=180s
+kubectl -n oms get endpointslice -l kubernetes.io/service-name=prometheus-node-exporter
+```
+
+Причина обычно одна: `prometheus-node-exporter` — это DaemonSet, и он не восстанавливается командой `kubectl -n oms scale deployment --all`. После перезапуска кластера его нужно применять отдельно, как описано в разделе 16.4.
+
+Проверить, что Prometheus действительно получает метрики узла:
+
+```powershell
+kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v1/query?query=count(node_cpu_seconds_total)"
+kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v1/query?query=count(node_memory_MemTotal_bytes)"
+```
+
+Пустой `result: []` означает, что Prometheus не видит node-exporter, даже если pod находится в состоянии `Running`. В этом случае проверить endpoints и targets на `http://prometheus.oms.local/targets`. Для single-node kind-кластера `count(node_memory_MemTotal_bytes)` должен вернуть `1`.
+
+`kubectl top nodes` и `kubectl top pods` проверяют только `metrics-server`. Они не подтверждают, что Prometheus получает метрики для графиков Freelens.
+
 Freelens settings:
 
 ```text
@@ -1688,33 +1643,33 @@ PROMETHEUS HTTPS REQUESTS: выключено
 PROMETHEUS REQUEST METHOD: GET
 ```
 
-### 18.4.4. Kafka Topics И Проверка
+### 17.4.4. Kafka topics и проверка
 
-Topics создаёт Job `kafka-topics-init` из `platform/k8s/kafka-dev.yaml`. Job ждёт доступности брокера, создаёт отсутствующие topics, увеличивает число партиций до требуемого и применяет topic-level настройки. Topic-ы не удаляются и не пересоздаются при повторном запуске.
+Topics создаёт init-контейнер `kafka-topics-init` в pod audit-consumer. Инвентарь топиков лежит в ConfigMap `kafka-topics-init` из `platform/k8s/kafka-dev.yaml`, а скрипт `init_topics.py` входит в образ `oms-audit-consumer`. Init-контейнер ждёт доступности брокера, создаёт отсутствующие topics, увеличивает число партиций до требуемого и применяет topic-level настройки. Существующие topic-ы не удаляются; отсутствующие создаются заново.
 
-| Topic | Партиции | Назначение |
-| --- | --- | --- |
-| `auth.user_logged_in` | 1 | вход пользователя |
-| `auth.service_token_issued` | 1 | выдача service token |
-| `employee.created` | 1 | создание сотрудника OMS2 |
-| `notification.email_status` | 1 | результат отправки письма |
-| `report.requested`, `report.cancelled` | 1 | жизненный цикл отчёта |
-| `operations.*` (кроме перечисленных ниже) | 1 | операционные уведомления OMS5 |
-| `operations.performer.v1` | 3 | факты воронки исполнителя |
-| `operations.shift.status_changed` | 3 | смена статуса смены |
-| `people.access.v1` | 3 | события доступа |
-| `people.performer.v1` | 3 | снимок профиля исполнителя |
+| Topic                                     | Партиции | Назначение                    |
+| ----------------------------------------- | -------- | ----------------------------- |
+| `auth.user_logged_in`                     | 1        | вход пользователя             |
+| `auth.service_token_issued`               | 1        | выдача service token          |
+| `employee.created`                        | 1        | создание сотрудника OMS2      |
+| `notification.email_status`               | 1        | результат отправки письма     |
+| `report.requested`, `report.cancelled`    | 1        | жизненный цикл отчёта         |
+| `operations.*` (кроме перечисленных ниже) | 1        | операционные уведомления OMS5 |
+| `operations.performer.v1`                 | 3        | факты воронки исполнителя     |
+| `operations.shift.status_changed`         | 3        | смена статуса смены           |
+| `people.access.v1`                        | 3        | события доступа               |
+| `people.performer.v1`                     | 3        | снимок профиля исполнителя    |
 
 Topic `operations.performer.v1` публикует OMS5, читает OMS2 в consumer group `oms2.operations.performer`.
 
-| Параметр | Значение |
-| --- | --- |
-| Партиции | 3 |
-| Replication factor | 1 (dev) |
-| `cleanup.policy` | `delete` |
-| `retention.ms` | `604800000` (7 суток) |
-| Ключ сообщения | `person_id` десятичной строкой |
-| Compact | не включён |
+| Параметр           | Значение                       |
+| ------------------ | ------------------------------ |
+| Партиции           | 3                              |
+| Replication factor | 1 (dev)                        |
+| `cleanup.policy`   | `delete`                       |
+| `retention.ms`     | `604800000` (7 суток)          |
+| Ключ сообщения     | `person_id` десятичной строкой |
+| Compact            | не включён                     |
 
 Ключ `person_id` держит все факты одного исполнителя в одной партиции. Порядок сообщений не важен: OMS2 дедуплицирует по `event_id` и `assignment_id`, `aggregate_version` в этом потоке отсутствует. Этим поток отличается от `people.performer.v1`, где передаётся версия агрегата.
 
@@ -1723,11 +1678,10 @@ Topic `operations.performer.v1` публикует OMS5, читает OMS2 в co
 - `operations.shift.assigned` — исполнитель принял предложение, назначение записано;
 - `operations.shift.completed` — смена перешла в `A60_SETTLE` или закрыта с `close_reason=paid`.
 
-Проверить Job и параметры topic:
+Проверить параметры topic:
 
 ```powershell
-kubectl -n oms get job kafka-topics-init
-kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh `
+kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-topics.sh `
   --bootstrap-server localhost:9092 `
   --describe --topic operations.performer.v1
 ```
@@ -1740,7 +1694,7 @@ kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh `
 @(
   '1042:{"shift_id":"a"}'
   '1042:{"shift_id":"b"}'
-) | kubectl -n oms exec -i deployment/kafka -- /opt/kafka/bin/kafka-console-producer.sh `
+) | kubectl -n oms exec -i statefulset/kafka -- /opt/kafka/bin/kafka-console-producer.sh `
   --bootstrap-server localhost:9092 `
   --topic operations.performer.v1 `
   --property parse.key=true `
@@ -1750,7 +1704,7 @@ kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh `
 Прочитать topic и вывести ключ и партицию:
 
 ```powershell
-kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-console-consumer.sh `
+kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-console-consumer.sh `
   --bootstrap-server localhost:9092 `
   --topic operations.performer.v1 `
   --from-beginning `
@@ -1761,75 +1715,82 @@ kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-console-consumer.sh
 
 Обе строки должны иметь одинаковый номер партиции.
 
-Повторный запуск инициализации. Job неизменяем, завершённый Job нужно удалить перед повторным применением:
+Повторная инициализация. Init-контейнер запускается при каждом старте pod audit-consumer, поэтому достаточно перезапустить deployment:
 
 ```powershell
-kubectl -n oms delete job kafka-topics-init --ignore-not-found
-kubectl apply -f platform/k8s/kafka-dev.yaml
-kubectl -n oms wait --for=condition=complete job/kafka-topics-init --timeout=180s
+kubectl -n oms rollout restart deployment/audit-consumer
+kubectl -n oms rollout status deployment/audit-consumer --timeout=300s
 ```
 
 После повторного запуска число партиций не меняется, сообщения остаются в topic.
 
-Если Kafka поднимается долго, Job остаётся в `Running` и повторяет подключение каждые 5 секунд. Проверить прогресс:
+Если Kafka поднимается долго, init-контейнер остаётся в `Init:0/1` и повторяет подключение каждые 5 секунд. Проверить прогресс:
 
 ```powershell
-kubectl -n oms logs job/kafka-topics-init
+kubectl -n oms logs deployment/audit-consumer -c kafka-topics-init
 ```
 
-Недоступный брокер не приводит к падению: Job ждёт его в цикле подключения. Ошибкой завершаются отказ в создании topic и ошибка `kafka-configs.sh`. Логи содержат имя topic и применённую настройку.
+Недоступный брокер не приводит к падению: init-контейнер ждёт его в цикле подключения. Ошибкой завершаются отказ в создании topic и ошибка применения конфигурации. Логи содержат имя topic и применённую настройку.
 
-### 18.5. Ingress NGINX
+### 17.5. Gateway API и Envoy Gateway
 
-Установить или обновить ingress-nginx:
+Установить или обновить Envoy Gateway и CRD:
 
 ```powershell
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.1/deploy/static/provider/kind/deploy.yaml
-kubectl -n ingress-nginx wait --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
+kubectl apply --server-side -f https://github.com/envoyproxy/gateway/releases/download/latest/install.yaml
+kubectl wait -n envoy-gateway-system --for=condition=Available deployment/envoy-gateway --timeout=300s
 ```
 
-Применить routing OMS:
+Применить Gateway, маршруты и CORS:
 
 ```powershell
-kubectl apply -f platform/k8s/ingress.yaml
+kubectl apply -f platform/k8s/gateway/
+kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
 ```
 
-Перезапустить ingress controller:
+Перезапустить контроллер Gateway:
 
 ```powershell
-kubectl -n ingress-nginx rollout restart deployment/ingress-nginx-controller
-kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller
+kubectl -n envoy-gateway-system rollout restart deployment/envoy-gateway
+kubectl -n envoy-gateway-system rollout status deployment/envoy-gateway
 ```
 
-Остановить ingress controller:
+Остановить контроллер Gateway:
 
 ```powershell
-kubectl -n ingress-nginx scale deployment/ingress-nginx-controller --replicas=0
+kubectl -n envoy-gateway-system scale deployment/envoy-gateway --replicas=0
 ```
 
-Запустить ingress controller:
+Запустить контроллер Gateway:
 
 ```powershell
-kubectl -n ingress-nginx scale deployment/ingress-nginx-controller --replicas=1
-kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller
+kubectl -n envoy-gateway-system scale deployment/envoy-gateway --replicas=1
+kubectl -n envoy-gateway-system rollout status deployment/envoy-gateway
 ```
 
-Проверить ingress:
+Проверить маршрутизацию:
 
 ```powershell
-kubectl -n ingress-nginx get pods
-kubectl -n oms get ingress
-kubectl -n oms describe ingress oms-ingress
-kubectl -n oms describe ingress prometheus-ingress
-kubectl -n oms describe ingress kafka-ui-ingress
-kubectl -n oms describe ingress rabbitmq-ingress
-curl http://oms.local/oms1/health
-curl http://prometheus.oms.local/-/ready
-curl http://kafka.oms.local
-curl http://rabbitmq.oms.local
+kubectl -n envoy-gateway-system get pods,svc
+kubectl get gatewayclass eg
+kubectl -n oms get gateway,httproute,securitypolicy
+kubectl -n oms describe httproute oms-web
+curl.exe http://oms.local/oms1/health
+curl.exe http://prometheus.oms.local/-/ready
+curl.exe -i http://kafka.oms.local
+curl.exe http://rabbitmq.oms.local
+curl.exe http://mailhog.oms.local
 ```
 
-### 18.6. Отдельные OMS-Сервисы
+Проверить CORS:
+
+```powershell
+curl.exe -i -X OPTIONS -H "Host: oms.local" -H "Origin: http://localhost:8088" -H "Access-Control-Request-Method: POST" http://localhost/oms1/health
+```
+
+Ожидаемо в ответе: `access-control-allow-origin: http://localhost:8088`, `access-control-allow-credentials: true`.
+
+### 17.6. Отдельные OMS-сервисы
 
 Перезапустить один сервис:
 
@@ -1866,13 +1827,32 @@ kubectl -n oms rollout restart deployment/oms4
 kubectl -n oms rollout restart deployment/oms5
 ```
 
-## 19. Проверка Работоспособности Сети Внутри Kubernetes И Kind
+### 17.7. Обновление образа сервиса после изменения кода
 
-### 19.1. Проверить Services, Endpoints И DNS
+Пересобрать образ, загрузить его в kind node и перезапустить deployment:
+
+```powershell
+docker build -t oms1:latest .\OMS1
+kind load docker-image oms1:latest --name oms-cluster
+kubectl -n oms rollout restart deployment/oms1
+kubectl -n oms rollout status deployment/oms1
+```
+
+Аналогично для остальных сервисов, например OMS2:
+
+```powershell
+docker build -t oms2:latest .\OMS2
+kind load docker-image oms2:latest --name oms-cluster
+kubectl -n oms rollout restart deployment/oms2
+```
+
+## 18. Проверка работоспособности сети внутри Kubernetes и kind
+
+### 18.1. Проверить services, endpoints и DNS
 
 ```powershell
 kubectl -n oms get svc
-kubectl -n oms get endpoints
+kubectl -n oms get endpointslice
 kubectl -n oms get pods -o wide
 ```
 
@@ -1890,7 +1870,7 @@ kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -
 kubectl -n oms run busybox-dns --rm -it --image=busybox:1.36 --restart=Never -- nslookup kafka.oms.svc.cluster.local
 ```
 
-### 19.2. Проверить TCP Connectivity Внутри Кластера
+### 18.2. Проверить TCP connectivity внутри кластера
 
 Kafka:
 
@@ -1914,7 +1894,7 @@ Postgres OMS2:
 kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- nc -vz oms2-postgres 5432
 ```
 
-### 19.3. Проверить Сеть Kind Node
+### 18.3. Проверить сеть kind node
 
 Войти в kind node:
 
@@ -1929,11 +1909,11 @@ docker exec oms-cluster-control-plane crictl images
 docker exec oms-cluster-control-plane crictl ps
 ```
 
-Проверить доступность Ingress ports на host:
+Проверить доступность портов Gateway на host:
 
 ```powershell
-curl http://localhost
-curl http://oms.local/oms1/health
+curl.exe http://localhost
+curl.exe http://oms.local/oms1/health
 ```
 
 Проверить сетевые правила и адреса внутри kind node:
@@ -1943,7 +1923,7 @@ docker exec oms-cluster-control-plane ip addr
 docker exec oms-cluster-control-plane ip route
 ```
 
-### 19.4. Проверить CoreDNS
+### 18.4. Проверить CoreDNS
 
 ```powershell
 kubectl -n kube-system get pods -l k8s-app=kube-dns
@@ -1952,9 +1932,9 @@ kubectl -n kube-system rollout restart deployment/coredns
 kubectl -n kube-system rollout status deployment/coredns
 ```
 
-## 20. Подключение К Bash/Шеллу Отдельных Pod
+## 19. Подключение к Bash/шеллу отдельных pod
 
-### 20.1. Через Deployment
+### 19.1. Через deployment
 
 FastAPI services обычно имеют `/bin/sh`, а не обязательно `bash`:
 
@@ -1974,7 +1954,7 @@ kubectl -n oms exec -it deployment/oms2 -- /bin/sh
 Kafka:
 
 ```powershell
-kubectl -n oms exec -it deployment/kafka -- /bin/bash
+kubectl -n oms exec -it statefulset/kafka -- /bin/bash
 ```
 
 Postgres:
@@ -1986,10 +1966,10 @@ kubectl -n oms exec -it deployment/oms2-postgres -- /bin/bash
 Если `bash` отсутствует, используйте `/bin/sh`:
 
 ```powershell
-kubectl -n oms exec -it deployment/kafka -- /bin/sh
+kubectl -n oms exec -it statefulset/kafka -- /bin/sh
 ```
 
-### 20.2. Через Имя Pod
+### 19.2. Через имя pod
 
 Получить pod names:
 
@@ -2009,7 +1989,7 @@ kubectl -n oms exec -it <pod-name> -- /bin/sh
 kubectl -n oms exec -it oms3-xxxxxxxxxx-yyyyy -- /bin/sh
 ```
 
-### 20.3. Выполнить Одну Команду В Pod Без Интерактивного Shell
+### 19.3. Выполнить одну команду в pod без интерактивного shell
 
 ```powershell
 kubectl -n oms exec deployment/oms1 -- env
@@ -2021,13 +2001,13 @@ kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -c "select 
 Kafka CLI внутри Kafka pod:
 
 ```powershell
-kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
-kubectl -n oms exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe
+kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe
 ```
 
-### 20.4. Port-Forward Для Отдельных Сервисов
+### 19.4. Port-forward для отдельных сервисов
 
-Если Ingress не работает, можно временно подключиться напрямую:
+Если Gateway не работает, можно временно подключиться напрямую:
 
 ```powershell
 kubectl -n oms port-forward service/oms1 8001:80
@@ -2048,7 +2028,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*port-forwa
 Stop-Process -Id <ProcessId> -Force
 ```
 
-## 21. Диагностика
+## 20. Диагностика
 
 ### Посмотреть pods
 
@@ -2070,14 +2050,14 @@ kubectl -n oms logs deployment/oms2
 kubectl -n oms logs deployment/oms3
 kubectl -n oms logs deployment/oms4
 kubectl -n oms logs deployment/oms5
-kubectl -n oms logs deployment/kafka
+kubectl -n oms logs statefulset/kafka
 ```
 
 ### Посмотреть предыдущие логи после CrashLoopBackOff
 
 ```powershell
 kubectl -n oms logs deployment/oms1 --previous
-kubectl -n oms logs deployment/kafka --previous
+kubectl -n oms logs statefulset/kafka --previous
 ```
 
 ### Описать pod
@@ -2087,18 +2067,20 @@ kubectl -n oms describe pod -l app=oms1
 kubectl -n oms describe pod -l app=kafka
 ```
 
-### Проверить Ingress
+### Проверить Gateway
 
 ```powershell
-kubectl -n oms get ingress
-kubectl -n oms describe ingress oms-ingress
-kubectl -n oms describe ingress prometheus-ingress
-kubectl -n oms describe ingress kafka-ui-ingress
-kubectl -n oms describe ingress rabbitmq-ingress
-kubectl -n ingress-nginx logs deployment/ingress-nginx-controller --tail=100
+kubectl get gatewayclass eg
+kubectl -n oms get gateway,httproute,securitypolicy
+kubectl -n oms describe gateway oms-gateway
+kubectl -n oms describe httproute oms-web
+kubectl -n envoy-gateway-system logs deployment/envoy-gateway --tail=100
+kubectl -n envoy-gateway-system get pods
 ```
 
-## 22. Частые проблемы и решения
+Логи самого Envoy-прокси смотреть по pod из последней команды: `kubectl -n envoy-gateway-system logs <pod> --tail=100`.
+
+## 21. Частые проблемы и решения
 
 ### ImagePullBackOff для OMS1-OMS5
 
@@ -2111,9 +2093,15 @@ kind load docker-image oms1:latest --name oms-cluster
 kubectl -n oms rollout restart deployment oms1
 ```
 
-### `kind load` не работает для Kafka image
+### `kind load` падает на Kafka или другом образе с attestation-манифестами
 
-Использовать pull внутри kind node:
+`kind load` вызывает `ctr images import --all-platforms` и завершается с `content digest ...: not found`. Импортировать образ без `--all-platforms`:
+
+```powershell
+docker save apache/kafka:3.7.0 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+```
+
+Либо скачать образ сразу внутри node:
 
 ```powershell
 docker exec oms-cluster-control-plane crictl pull docker.io/apache/kafka:3.7.0
@@ -2130,15 +2118,20 @@ kubectl apply -f OMS2/k8s/deployment.yaml
 kubectl -n oms rollout restart deployment oms2
 ```
 
-### ingress-nginx controller Pending
+### Gateway не переходит в Programmed
 
-Причина: нет label `ingress-ready=true`.
+Причина: не установлен Envoy Gateway, не создана `GatewayClass` либо сервис Envoy остался типа `LoadBalancer` и в kind не получил адрес.
 
 Решение:
 
 ```powershell
-kubectl label node oms-cluster-control-plane ingress-ready=true
+kubectl -n envoy-gateway-system get pods
+kubectl get gatewayclass eg
+kubectl -n oms describe gateway oms-gateway
+kubectl -n envoy-gateway-system get svc
 ```
+
+Сервис Envoy должен быть типа `NodePort` с портом `30080`. Тип задается через `EnvoyProxy` в `platform/k8s/gateway/gateway.yaml`. Если сервис `LoadBalancer`, проверить, что `Gateway` ссылается на `EnvoyProxy` в `infrastructure.parametersRef`, и применить манифесты заново.
 
 ### `oms.local` не открывается
 
@@ -2157,20 +2150,24 @@ kubectl label node oms-cluster-control-plane ingress-ready=true
 ping oms.local
 ```
 
-Проверить ingress-nginx:
+Проверить Gateway:
 
 ```powershell
-kubectl -n ingress-nginx get pods
-kubectl -n oms get ingress
+kubectl -n envoy-gateway-system get pods
+kubectl -n oms get gateway,httproute
+curl.exe -i -H "Host: oms.local" http://localhost/oms1/health
 ```
 
-### Ingress возвращает 404
+### Gateway возвращает 404
 
-Проверить, что применен `platform/k8s/ingress.yaml`:
+Проверить, что применены манифесты `platform/k8s/gateway/`:
 
 ```powershell
-kubectl -n oms describe ingress oms-ingress
+kubectl -n oms get httproute
+kubectl -n oms describe httproute oms-web
 ```
+
+Если маршрут в статусе `Accepted: False`, причина указана в `status.parents[].conditions`. Чаще всего `HTTPRoute` и `Gateway` находятся в разных namespace, а в `Gateway` разрешены только маршруты из своего namespace (`allowedRoutes.namespaces.from: Same`).
 
 Проверить URL с правильным prefix:
 
@@ -2179,7 +2176,22 @@ http://oms.local/oms1/health
 http://oms.local/oms2/health/
 ```
 
-## 23. Полная очистка
+## 22. Полная очистка
+
+### 22.1. Удалить Node-RED
+
+Node-RED работает вне kind, поэтому `kind delete cluster` его не удаляет. Полная инструкция: `platform/docs/NODE_RED_KIND_SETUP.md`, раздел 13.
+
+```powershell
+docker rm -f mynodered 2>$null
+docker volume rm node_red_data 2>$null
+```
+
+Volume `node_red_data` хранит flows, credentials и установленные модули. Удаление необратимо. После очистки Node-RED создается заново по `platform/docs/NODE_RED_KIND_SETUP.md`, разделы 1-2.
+
+### 22.2. Удалить namespace и кластер
+
+Gateway API и Envoy Gateway отдельно удалять не нужно: они входят в kind и удаляются вместе с кластером. Если нужен демонтаж Gateway без удаления кластера, команды есть в `platform/docs/GATEWAY_API.md`, раздел «Удаление».
 
 Удалить namespace приложения:
 
@@ -2193,9 +2205,16 @@ kubectl delete namespace oms
 kind delete cluster --name oms-cluster
 ```
 
-После удаления кластера нужно заново выполнить шаги создания кластера, установки ingress-nginx, загрузки образов и деплоя.
+После удаления кластера нужно заново выполнить шаги создания кластера, установки Envoy Gateway, загрузки образов и деплоя.
 
-## 24. Быстрый полный сценарий
+## 23. Быстрый полный сценарий
+
+Связанные разделы:
+
+- Node-RED создается отдельно от кластера: `platform/docs/NODE_RED_KIND_SETUP.md`, разделы 1-2. Dashboard problem events: `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
+- Gateway API устанавливается шагами ниже; подробная инструкция: `platform/docs/GATEWAY_API.md`, раздел «Порядок».
+
+Swagger UI не входит в быстрый сценарий. После проверки API его нужно запустить отдельно по `platform/docs/SWAGGER_UPDATE_GUIDE.md`; страница откроется на `http://localhost:8088/`.
 
 Если образы уже собраны:
 
@@ -2207,32 +2226,66 @@ New-Item -ItemType Directory -Path ".runtime\oms1-postgres-data" -Force
 New-Item -ItemType Directory -Path ".runtime\oms2-postgres-data" -Force
 New-Item -ItemType Directory -Path ".runtime\oms3-postgres-data" -Force
 New-Item -ItemType Directory -Path ".runtime\oms4-postgres-data" -Force
+New-Item -ItemType Directory -Path ".runtime\oms5-postgres-data" -Force
 New-Item -ItemType Directory -Path ".runtime\oms3-reports-data" -Force
 kind create cluster --config platform/k8s/kind-cluster.yaml
 kubectl config use-context kind-oms-cluster
+
+docker exec oms-cluster-control-plane sh -c "mount | grep /mnt/oms-data"
 
 kind load docker-image oms1:latest --name oms-cluster
 kind load docker-image oms2:latest --name oms-cluster
 kind load docker-image oms3:latest --name oms-cluster
 kind load docker-image oms4:latest --name oms-cluster
 kind load docker-image oms5:latest --name oms-cluster
-docker exec oms-cluster-control-plane crictl pull docker.io/apache/kafka:3.7.0
+docker pull postgres:16.4-bookworm
+docker pull postgis/postgis:16-3.4
+docker pull rabbitmq:3.13-management
+docker pull mailhog/mailhog:v1.0.1
+docker pull tchiotludo/akhq:0.25.1
+docker pull registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0
+docker pull apache/kafka:3.7.0
+docker save postgres:16.4-bookworm | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save postgis/postgis:16-3.4 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save rabbitmq:3.13-management | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save mailhog/mailhog:v1.0.1 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save tchiotludo/akhq:0.25.1 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+docker save apache/kafka:3.7.0 | docker exec --privileged -i oms-cluster-control-plane ctr --namespace=k8s.io images import --snapshotter=overlayfs -
+.\platform\scripts\compare-kind-images.ps1 -IncludeInfra
 
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.1/deploy/static/provider/kind/deploy.yaml
-kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
+kubectl apply --server-side -f https://github.com/envoyproxy/gateway/releases/download/latest/install.yaml
+kubectl wait -n envoy-gateway-system --for=condition=Available deployment/envoy-gateway --timeout=300s
 
 kubectl apply -f platform/k8s/namespace.yaml
 kubectl apply -f platform/k8s/kafka-dev.yaml
 kubectl apply -f platform/k8s/rabbitmq-dev.yaml
+kubectl apply -f platform/k8s/mailhog.yaml
 kubectl apply -f platform/k8s/kafka-ui.yaml
 kubectl apply -f platform/k8s/prometheus.yaml
+docker build -f platform/audit_consumer/Dockerfile -t oms-audit-consumer:latest platform
+kind load docker-image oms-audit-consumer:latest --name oms-cluster
+kubectl apply -f platform/k8s/opensearch-dev.yaml
+kubectl apply -f platform/k8s/opensearch-dashboards.yaml
+kubectl apply -f platform/k8s/opensearch-init.yaml
+kubectl apply -f platform/k8s/audit-consumer.yaml
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
 kubectl -n kube-system patch deployment metrics-server --type='strategic' -p='{"spec":{"template":{"spec":{"containers":[{"name":"metrics-server","args":["--cert-dir=/tmp","--secure-port=10250","--kubelet-preferred-address-types=InternalIP,Hostname","--kubelet-use-node-status-port","--kubelet-insecure-tls","--metric-resolution=15s"]}]}}}}'
 kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+kubectl -n oms rollout status deployment/prometheus --timeout=180s
+kubectl -n oms rollout status deployment/kube-state-metrics --timeout=180s
+kubectl -n oms rollout status deployment/mailhog --timeout=180s
+kubectl -n oms rollout status daemonset/prometheus-node-exporter --timeout=180s
+kubectl -n oms rollout status statefulset/opensearch --timeout=300s
+kubectl -n oms wait --for=condition=complete job/opensearch-init --timeout=300s
+kubectl -n oms wait --for=condition=complete job/opensearch-dashboards-init --timeout=300s
+kubectl -n oms rollout status deployment/audit-consumer --timeout=180s
 $oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
 $oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
 $oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
 $oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
+$oms2PersonalEncryptionKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_DATA_ENCRYPTION_KEY=' }) -replace '^PERSON_DATA_ENCRYPTION_KEY=', ''
+$oms2PersonalHmacKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_IDENTIFIER_HMAC_KEY=' }) -replace '^PERSON_IDENTIFIER_HMAC_KEY=', ''
 $oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_POSTGRES_PASSWORD=' }) -replace '^OMS3_POSTGRES_PASSWORD=', ''
 $oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
 $oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
@@ -2248,6 +2301,8 @@ kubectl -n oms create secret generic oms2-secret `
   --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
   --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
   --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
+  --from-literal=PERSON_DATA_ENCRYPTION_KEY="$oms2PersonalEncryptionKey" `
+  --from-literal=PERSON_IDENTIFIER_HMAC_KEY="$oms2PersonalHmacKey" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
@@ -2265,37 +2320,381 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f OMS1/k8s/
-kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/service.yaml
+kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
 kubectl apply -f OMS3/k8s/
 kubectl apply -f OMS4/k8s/configmap.yaml -f OMS4/k8s/postgres.yaml -f OMS4/k8s/deployment.yaml -f OMS4/k8s/service.yaml
 kubectl apply -f OMS5/k8s/
-kubectl apply -f platform/k8s/ingress.yaml
+kubectl apply -f platform/k8s/gateway/
+kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
+kubectl -n oms wait --for=condition=available deployment --all --timeout=300s
 
 kubectl -n oms get pods
 kubectl -n oms get svc prometheus kube-state-metrics
-kubectl -n oms get ingress
+kubectl -n oms get ds prometheus-node-exporter
+kubectl -n oms get endpointslice -l kubernetes.io/service-name=prometheus-node-exporter
+kubectl -n oms get gateway,httproute
 ```
+
+В выводе `mount | grep /mnt/oms-data` должно быть шесть строк: `oms1-postgres-data`, `oms2-postgres-data`, `oms3-postgres-data`, `oms4-postgres-data`, `oms5-postgres-data` и `oms3-reports-data`. Если строк меньше, `extraMounts` не применились: папки в `.runtime` останутся пустыми, а PostgreSQL запишет данные внутрь kind node, и они пропадут при следующем `kind delete cluster`.
+
+Проверки ниже требуют записей в `hosts` из раздела 9, включая `mailhog.oms.local`. `kafka.oms.local` отвечает `307 Temporary Redirect` на `/ui`: пустое тело без `-i` или `-L` — это нормально. `smtp: not_checked` в readiness OMS4 тоже нормально, SMTP не входит в readiness-проверку.
 
 Проверка:
 
 ```powershell
-curl http://oms.local/oms1/health
-curl http://oms.local/oms2/health/
-curl http://oms.local/oms3/health
-curl http://oms.local/oms3/health/
-curl http://oms.local/oms4/health
-curl http://oms.local/oms4/health/
-curl http://oms.local/oms5/health
-curl http://oms.local/oms5/health/
-curl http://oms.local/oms1/health/ready
-curl http://oms.local/oms2/health/ready/
-curl http://oms.local/oms3/health/ready
-curl http://oms.local/oms3/health/ready/
-curl http://oms.local/oms4/health/ready
-curl http://oms.local/oms4/health/ready/
-curl http://oms.local/oms5/health/ready
-curl http://oms.local/oms5/health/ready/
-curl http://prometheus.oms.local/-/ready
-curl http://kafka.oms.local
-curl http://rabbitmq.oms.local
+curl.exe http://oms.local/oms1/health
+curl.exe http://oms.local/oms2/health/
+curl.exe http://oms.local/oms3/health
+curl.exe http://oms.local/oms3/health/
+curl.exe http://oms.local/oms4/health
+curl.exe http://oms.local/oms4/health/
+curl.exe http://oms.local/oms5/health
+curl.exe http://oms.local/oms5/health/
+curl.exe http://oms.local/oms1/health/ready
+curl.exe http://oms.local/oms2/health/ready/
+curl.exe http://oms.local/oms3/health/ready
+curl.exe http://oms.local/oms3/health/ready/
+curl.exe http://oms.local/oms4/health/ready
+curl.exe http://oms.local/oms4/health/ready/
+curl.exe http://oms.local/oms5/health/ready
+curl.exe http://oms.local/oms5/health/ready/
+curl.exe http://prometheus.oms.local/-/ready
+curl.exe -i http://kafka.oms.local
 ```
+
+Web UI
+
+```
+http://rabbitmq.oms.local
+```
+
+```
+http://mailhog.oms.local
+```
+
+Если все проверки выше успешны, развертывание завершено. Та же точка завершения, что и в разделе 11.1.
+
+---
+
+## 24. Смена паролей и секретов
+
+Все операции ниже выполняются на уже работающем кластере. При первом развертывании менять ничего не нужно: значения из `.env.k8s.oms1` уже применены в разделе 8.
+
+### 24.1. Сменить пароль admin и service secrets OMS1
+
+Значения `ADMIN_INITIAL_PASSWORD` и `OMS2_SERVICE_SECRET`-`OMS5_SERVICE_SECRET` используются seed-командой только при создании отсутствующих записей в пустой БД. Если пользователь `admin` или service client уже есть в PostgreSQL, изменение `.env.k8s.oms1` не меняет hash в таблицах `users` и `service_clients`.
+
+Чтобы сменить пароль `admin` после первичной инициализации БД, выполнить management-команду внутри `OMS1`:
+
+```powershell
+kubectl -n oms exec deployment/oms1 -- python -m app.set_user_password admin "new-admin-password"
+```
+
+После успешной смены обновить локальный `.env.k8s.oms1`, чтобы значение сохранилось для следующего пересоздания кластера:
+
+```env
+ADMIN_INITIAL_PASSWORD=new-admin-password
+```
+
+Чтобы сменить service secret для сервисного клиента, выполнить management-команду:
+
+```powershell
+kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS2 "new-oms2-secret"
+kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS3 "new-oms3-secret"
+kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS4 "new-oms4-secret"
+kubectl -n oms exec deployment/oms1 -- python -m app.set_service_secret OMS5 "new-oms5-secret"
+```
+
+После успешной смены обновить соответствующие значения в `.env.k8s.oms1`:
+
+```env
+OMS2_SERVICE_SECRET=new-oms2-secret
+OMS3_SERVICE_SECRET=new-oms3-secret
+OMS4_SERVICE_SECRET=new-oms4-secret
+OMS5_SERVICE_SECRET=new-oms5-secret
+```
+
+Также обновить Kubernetes Secrets сервисов-клиентов, чтобы сами `OMS2`-`OMS5` использовали новые plaintext secrets при обращении к `OMS1`:
+
+```powershell
+kubectl -n oms patch secret oms2-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms2-secret"}}'
+kubectl -n oms patch secret oms3-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms3-secret"}}'
+kubectl -n oms patch secret oms4-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms4-secret"}}'
+kubectl -n oms patch secret oms5-secret --type merge -p '{"stringData":{"SERVICE_CLIENT_SECRET":"new-oms5-secret"}}'
+```
+
+Перезапустить сервисы и worker-ы, чтобы pod-ы перечитали env:
+
+```powershell
+kubectl -n oms rollout restart deployment/oms2
+kubectl -n oms rollout restart deployment/oms2-operations-consumer
+kubectl -n oms rollout restart deployment/oms2-outbox-worker
+kubectl -n oms rollout restart deployment/oms3
+kubectl -n oms rollout restart deployment/oms3-problem-event-worker
+kubectl -n oms rollout restart deployment/oms3-problem-event-relay
+kubectl -n oms rollout restart deployment/oms3-audit-relay
+kubectl -n oms rollout restart deployment/oms4
+kubectl -n oms rollout restart deployment/oms4-email-worker
+kubectl -n oms rollout restart deployment/oms4-problem-event-worker
+kubectl -n oms rollout restart deployment/oms4-problem-event-relay
+kubectl -n oms rollout restart deployment/oms4-audit-relay
+kubectl -n oms rollout restart deployment/oms5
+```
+
+### 24.2. Сменить `OMS2_SECRET_KEY`
+
+`OMS2_SECRET_KEY` — криптографический ключ Django OMS2, а не пароль PostgreSQL. Его изменение не требует изменения роли `oms2` в базе данных, но делает недействительными существующие Django-сессии, CSRF-токены и другие подписанные значения.
+
+Сгенерировать новое значение, сохранить его в `.env.k8s.oms1`, пересоздать `oms2-secret` со всеми необходимыми ключами и перезапустить OMS2:
+
+```powershell
+$envFile = "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
+$bytes = New-Object byte[] 64
+[Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+$newOms2SecretKey = [Convert]::ToBase64String($bytes)
+$envLines = Get-Content $envFile
+if ($envLines -match '^OMS2_SECRET_KEY=') {
+  $envLines = $envLines -replace '^OMS2_SECRET_KEY=.*$', "OMS2_SECRET_KEY=$newOms2SecretKey"
+} else {
+  $envLines += "OMS2_SECRET_KEY=$newOms2SecretKey"
+}
+$envLines | Set-Content -Encoding utf8 -Path $envFile
+
+$oms2PostgresPassword = (Get-Content $envFile | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
+$oms2ServiceSecret = (Get-Content $envFile | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
+$oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
+$oms2PersonalEncryptionKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_DATA_ENCRYPTION_KEY=' }) -replace '^PERSON_DATA_ENCRYPTION_KEY=', ''
+$oms2PersonalHmacKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_IDENTIFIER_HMAC_KEY=' }) -replace '^PERSON_IDENTIFIER_HMAC_KEY=', ''
+kubectl -n oms create secret generic oms2-secret `
+  --from-literal=SECRET_KEY="$newOms2SecretKey" `
+  --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
+  --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
+  --from-literal=PERSON_DATA_ENCRYPTION_KEY="$oms2PersonalEncryptionKey" `
+  --from-literal=PERSON_IDENTIFIER_HMAC_KEY="$oms2PersonalHmacKey" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms2
+kubectl -n oms rollout status deployment/oms2 --timeout=240s
+```
+
+После перезапуска проверить `GET http://oms.local/oms2/health/ready` (адрес заработает после разделов 9 и 10; до этого проверять через `kubectl -n oms port-forward service/oms2 8002:80` и `http://localhost:8002/health/ready`) и повторно войти в OMS2. Не удалять PVC и не менять `OMS2_POSTGRES_PASSWORD` в рамках этой операции.
+
+---
+
+### 24.3. Сменить пароли PostgreSQL OMS2-OMS5
+
+`POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` применяются соответствующим PostgreSQL только при первой инициализации пустых папок `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data` и `.runtime\oms5-postgres-data`. Если папка уже содержит данные, смена значения в Kubernetes Secret не меняет пароль существующего пользователя БД. Для сохранения данных используйте прежние значения паролей. Для чистого старта удалите содержимое соответствующей папки до запуска PostgreSQL.
+
+`oms2-postgres`, `oms3-postgres`, `oms4-postgres` и `oms5-postgres` перечитывают `POSTGRES_PASSWORD` из соответствующего Secret при запуске POD. Рестарт не меняет пароль уже инициализированного пользователя PostgreSQL. Для смены пароля каждого сервиса необходимо отдельно изменить пароль в базе, обновить соответствующую переменную в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`, пересоздать Secret и перезапустить PostgreSQL и связанные сервисы.
+
+---
+
+Для смены пароля пользователя PostgreSQL `oms2` сначала замените значение `OMS2_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms2-postgres-data`. Затем выполните:
+
+```powershell
+$oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
+$oms2PasswordSql = $oms2PostgresPassword.Replace("'", "''")
+kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -c "ALTER ROLE oms2 PASSWORD '$oms2PasswordSql';"
+$oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
+$oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
+$oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
+$oms2PersonalEncryptionKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_DATA_ENCRYPTION_KEY=' }) -replace '^PERSON_DATA_ENCRYPTION_KEY=', ''
+$oms2PersonalHmacKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_IDENTIFIER_HMAC_KEY=' }) -replace '^PERSON_IDENTIFIER_HMAC_KEY=', ''
+kubectl -n oms create secret generic oms2-secret `
+  --from-literal=SECRET_KEY="$oms2SecretKey" `
+  --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
+  --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
+  --from-literal=PERSON_DATA_ENCRYPTION_KEY="$oms2PersonalEncryptionKey" `
+  --from-literal=PERSON_IDENTIFIER_HMAC_KEY="$oms2PersonalHmacKey" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms2-postgres
+kubectl -n oms rollout restart deployment/oms2
+kubectl -n oms rollout restart deployment/oms2-operations-consumer
+kubectl -n oms rollout restart deployment/oms2-outbox-worker
+```
+
+После изменения проверить, что `OMS2_POSTGRES_PASSWORD` в файле, пароль пользователя `oms2` в базе, ключ `POSTGRES_PASSWORD` в `oms2-secret` и пароль в `DATABASE_URL` совпадают.
+
+---
+
+Для смены пароля пользователя PostgreSQL `oms3` сначала замените значение `OMS3_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms3-postgres-data`. Затем выполните:
+
+```powershell
+$oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_POSTGRES_PASSWORD=' }) -replace '^OMS3_POSTGRES_PASSWORD=', ''
+$oms3PasswordSql = $oms3PostgresPassword.Replace("'", "''")
+kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -c "ALTER ROLE oms3 PASSWORD '$oms3PasswordSql';"
+$oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
+$oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
+kubectl -n oms create secret generic oms3-secret `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
+  --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
+  --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms3-postgres
+kubectl -n oms rollout restart deployment/oms3
+kubectl -n oms rollout restart deployment/oms3-problem-event-worker
+kubectl -n oms rollout restart deployment/oms3-problem-event-relay
+kubectl -n oms rollout restart deployment/oms3-audit-relay
+```
+
+После изменения проверить, что `OMS3_POSTGRES_PASSWORD` в файле, пароль пользователя `oms3` в базе, ключ `POSTGRES_PASSWORD` в `oms3-secret` и пароль в `DATABASE_URL` совпадают. Смена значения только в Kubernetes Secret не изменяет пароль уже инициализированной базы.
+
+---
+
+Для смены пароля пользователя PostgreSQL `oms4` сначала замените значение `OMS4_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms4-postgres-data`. Затем выполните:
+
+```powershell
+$oms4PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_POSTGRES_PASSWORD=' }) -replace '^OMS4_POSTGRES_PASSWORD=', ''
+$oms4PasswordSql = $oms4PostgresPassword.Replace("'", "''")
+kubectl -n oms exec deployment/oms4-postgres -- psql -U oms4 -d oms4 -c "ALTER ROLE oms4 PASSWORD '$oms4PasswordSql';"
+$oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_SERVICE_SECRET=' }) -replace '^OMS4_SERVICE_SECRET=', ''
+$oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
+kubectl -n oms create secret generic oms4-secret `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
+  --from-literal=POSTGRES_PASSWORD="$oms4PostgresPassword" `
+  --from-literal=DATABASE_URL="postgresql://oms4:$oms4PasswordForUrl@oms4-postgres:5432/oms4" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms4-postgres
+kubectl -n oms rollout restart deployment/oms4
+kubectl -n oms rollout restart deployment/oms4-email-worker
+kubectl -n oms rollout restart deployment/oms4-problem-event-worker
+kubectl -n oms rollout restart deployment/oms4-problem-event-relay
+kubectl -n oms rollout restart deployment/oms4-audit-relay
+```
+
+После изменения проверить, что `OMS4_POSTGRES_PASSWORD` в файле, пароль пользователя `oms4` в базе, ключ `POSTGRES_PASSWORD` в `oms4-secret` и пароль в `DATABASE_URL` совпадают. Смена значения только в Kubernetes Secret не изменяет пароль уже инициализированной базы.
+
+---
+
+Для смены пароля пользователя PostgreSQL `oms5` сначала замените значение `OMS5_POSTGRES_PASSWORD` в `D:\ProjectsDocker\extrawork\.env.k8s.oms1`. Не удаляйте PVC `oms5-postgres-data`. Затем выполните:
+
+```powershell
+$oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
+$oms5PasswordSql = $oms5PostgresPassword.Replace("'", "''")
+kubectl -n oms exec deployment/oms5-postgres -- psql -U oms5 -d oms5 -c "ALTER ROLE oms5 PASSWORD '$oms5PasswordSql';"
+$oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
+kubectl -n oms create secret generic oms5-secret `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
+  --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
+  --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms5-postgres
+kubectl -n oms rollout restart deployment/oms5
+```
+
+После изменения проверить, что `OMS5_POSTGRES_PASSWORD` в файле, пароль пользователя `oms5` в базе, ключ `POSTGRES_PASSWORD` в `oms5-secret` и пароль в `DATABASE_URL` совпадают. Смена значения только в Kubernetes Secret не изменяет пароль уже инициализированной базы.
+
+Затем пересоздать Kubernetes Secret и перезапустить `OMS1`, чтобы runtime env соответствовал локальному файлу:
+
+```powershell
+kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms1
+kubectl -n oms rollout status deployment/oms1 --timeout=240s
+```
+
+Management-команды не выводят plaintext password/secret в logs; они пересчитывают hash и сохраняют только hash в PostgreSQL.
+
+---
+
+### 24.4. Сохранить и восстановить secrets
+
+Перед удалением сервисов или kind-кластера при сохранении данных сохранить текущие значения `oms1-secret`, `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` в локальный файл `.env.k8s.oms1`:
+
+```powershell
+$secret = kubectl -n oms get secret oms1-secret -o json | ConvertFrom-Json
+$oms2Secret = kubectl -n oms get secret oms2-secret -o json | ConvertFrom-Json
+$oms3Secret = kubectl -n oms get secret oms3-secret -o json | ConvertFrom-Json
+$oms4Secret = kubectl -n oms get secret oms4-secret -o json | ConvertFrom-Json
+$oms5Secret = kubectl -n oms get secret oms5-secret -o json | ConvertFrom-Json
+
+function Get-SecretValue($secretObject, $key, $secretName) {
+  if (-not $secretObject.data.$key) { throw "В $secretName отсутствует $key; файл .env.k8s.oms1 не изменен" }
+  return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($secretObject.data.$key))
+}
+
+$lines = @(
+  "# OMS1"
+  "JWT_SECRET_KEY=$(Get-SecretValue $secret JWT_SECRET_KEY 'oms1-secret')"
+  "POSTGRES_PASSWORD=$(Get-SecretValue $secret POSTGRES_PASSWORD 'oms1-secret')"
+  "ADMIN_INITIAL_PASSWORD=$(Get-SecretValue $secret ADMIN_INITIAL_PASSWORD 'oms1-secret')"
+  ""
+  "# OMS2"
+  "OMS2_SECRET_KEY=$(Get-SecretValue $oms2Secret SECRET_KEY 'oms2-secret')"
+  "OMS2_POSTGRES_PASSWORD=$(Get-SecretValue $oms2Secret POSTGRES_PASSWORD 'oms2-secret')"
+  "OMS2_SERVICE_SECRET=$(Get-SecretValue $secret OMS2_SERVICE_SECRET 'oms1-secret')"
+  "PERSON_DATA_ENCRYPTION_KEY=$(Get-SecretValue $oms2Secret PERSON_DATA_ENCRYPTION_KEY 'oms2-secret')"
+  "PERSON_IDENTIFIER_HMAC_KEY=$(Get-SecretValue $oms2Secret PERSON_IDENTIFIER_HMAC_KEY 'oms2-secret')"
+  ""
+  "# OMS3"
+  "OMS3_POSTGRES_PASSWORD=$(Get-SecretValue $oms3Secret POSTGRES_PASSWORD 'oms3-secret')"
+  "OMS3_SERVICE_SECRET=$(Get-SecretValue $secret OMS3_SERVICE_SECRET 'oms1-secret')"
+  ""
+  "# OMS4"
+  "OMS4_POSTGRES_PASSWORD=$(Get-SecretValue $oms4Secret POSTGRES_PASSWORD 'oms4-secret')"
+  "OMS4_SERVICE_SECRET=$(Get-SecretValue $secret OMS4_SERVICE_SECRET 'oms1-secret')"
+  ""
+  "# OMS5"
+  "OMS5_POSTGRES_PASSWORD=$(Get-SecretValue $oms5Secret POSTGRES_PASSWORD 'oms5-secret')"
+  "OMS5_SERVICE_SECRET=$(Get-SecretValue $secret OMS5_SERVICE_SECRET 'oms1-secret')"
+)
+$lines | Set-Content -Encoding utf8 -Path "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
+```
+
+После пересоздания кластера восстановить secret из этого файла:
+
+```powershell
+$oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_POSTGRES_PASSWORD=' }) -replace '^OMS3_POSTGRES_PASSWORD=', ''
+$oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
+$oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
+$oms2PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_POSTGRES_PASSWORD=' }) -replace '^OMS2_POSTGRES_PASSWORD=', ''
+$oms2SecretKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SECRET_KEY=' }) -replace '^OMS2_SECRET_KEY=', ''
+$oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
+$oms2PasswordForUrl = [Uri]::EscapeDataString($oms2PostgresPassword)
+$oms2PersonalEncryptionKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_DATA_ENCRYPTION_KEY=' }) -replace '^PERSON_DATA_ENCRYPTION_KEY=', ''
+$oms2PersonalHmacKey = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^PERSON_IDENTIFIER_HMAC_KEY=' }) -replace '^PERSON_IDENTIFIER_HMAC_KEY=', ''
+$oms4PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_POSTGRES_PASSWORD=' }) -replace '^OMS4_POSTGRES_PASSWORD=', ''
+$oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS4_SERVICE_SECRET=' }) -replace '^OMS4_SERVICE_SECRET=', ''
+$oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
+$oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
+$oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
+kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms create secret generic oms2-secret `
+  --from-literal=SECRET_KEY="$oms2SecretKey" `
+  --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
+  --from-literal=DATABASE_URL="postgis://oms2:$oms2PasswordForUrl@oms2-postgres:5432/oms2" `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms2ServiceSecret" `
+  --from-literal=PERSON_DATA_ENCRYPTION_KEY="$oms2PersonalEncryptionKey" `
+  --from-literal=PERSON_IDENTIFIER_HMAC_KEY="$oms2PersonalHmacKey" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms create secret generic oms3-secret `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
+  --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
+  --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms create secret generic oms4-secret `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
+  --from-literal=POSTGRES_PASSWORD="$oms4PostgresPassword" `
+  --from-literal=DATABASE_URL="postgresql://oms4:$oms4PasswordForUrl@oms4-postgres:5432/oms4" `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms create secret generic oms5-secret `
+  --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
+  --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
+  --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+`oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` должны быть восстановлены до запуска соответствующих `postgres.yaml` и `deployment.yaml`. Значения `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` в `.env.k8s.oms1` должны совпадать с паролями пользователей в сохраненных базах.
+
+## 25. Сброс dev-контура перед QA-прогоном
+
+Перед приёмкой данных операторов и исполнителей схемы OMS1, OMS2 и OMS5 пересоздаются скриптом `platform/docs/qa/reset_dev_data.py`. Скрипт работает только с Kind-кластером (`kind` или `oms-cluster` в контексте) и namespace `oms`, требует `ALLOW_DEV_RESET=yes` и подтверждение `RESET`, не удаляет secrets, PVC, deployments и не трогает базы OMS3 и OMS4.
+
+```powershell
+$env:ALLOW_DEV_RESET="yes"
+python platform/docs/qa/reset_dev_data.py
+```
+
+Порядок импорта QA-данных после сброса описан в `docs/qa/OMS5-INT-0003_QA_shifts_import.md`.

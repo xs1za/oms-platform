@@ -1,4 +1,4 @@
-# Workflow: OpenAPI и Postman Collection
+# Workflow: OpenAPI и Postman collection
 
 Файлы лежат в `platform/`:
 
@@ -27,7 +27,7 @@
 
 Именно из OpenAPI Postman корректно отображает `Body -> Schema`.
 
-## Что менять в Postman Collection
+## Что менять в Postman collection
 
 Меняйте `platform/contracts/postman_oms_microservices_collection.json`, если нужно изменить:
 
@@ -104,7 +104,7 @@ python platform/scripts/generate_postman_collection.py `
 - добавляет отсутствующие requests из OpenAPI;
 - удаляет дубли endpoint-ов.
 
-### From-Scratch Режим
+### From-scratch режим
 
 Используйте, если нужно создать `platform/contracts/postman_oms_microservices_collection.json` с нуля только из OpenAPI.
 
@@ -125,7 +125,7 @@ python platform/scripts/generate_postman_collection.py `
 
 Ограничение: from-scratch режим не может восстановить ручные Postman scripts, сложные сценарии polling и custom mock examples, если они не описаны в OpenAPI. Для сохранения таких вещей используйте overlay-режим.
 
-## Проверка После Генерации
+## Проверка после генерации
 
 ```powershell
 python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
@@ -159,3 +159,15 @@ Postman Collection нужна для рабочих сценариев, mocks и
 Если вопрос касается поведения Postman - меняйте collection.
 
 После любых изменений запускайте генератор и проверку JSON.
+
+## QA-коллекции
+
+Коллекции для генерации тестовых данных и других QA-сценариев, которые не описывают контракт OMS, храните отдельно в `platform/docs/qa/` и импортируйте в Postman как самостоятельную коллекцию.
+
+Пример: `platform/docs/qa/postman_problem_event_demo_collection.json` — три запроса, которые публикуют битые `operations.shift.status_changed` через HTTP API AKHQ.
+
+Не добавляйте такие запросы в `platform/contracts/postman_oms_microservices_collection.json`:
+
+- генератор `platform/scripts/generate_postman_collection.py` удаляет requests, которых нет в OpenAPI;
+- проверка folder coverage требует, чтобы каждый request лежал в папке сервиса и соответствовал OpenAPI;
+- запросы к AKHQ не являются частью API-контракта OMS и не должны попадать в contract/mock collection.

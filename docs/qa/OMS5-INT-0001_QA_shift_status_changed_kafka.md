@@ -17,7 +17,7 @@
 - `OMS4` получает событие и принимает решение о необходимости уведомления.
 - Повторная доставка события с тем же `event_id` не создает повторный бизнес-эффект.
 
-## Настройка Тестового Стенда
+## Настройка тестового стенда
 
 На тестовом стенде должны быть запущены:
 
@@ -57,7 +57,7 @@ operations.shift.status_changed
 
 Если topic отсутствует, создать его стандартным способом, принятым на тестовом стенде.
 
-## Настройка Production
+## Настройка production
 
 На production должны быть запущены:
 
@@ -78,7 +78,7 @@ Production-проверка ограничивается:
 - проверкой логов запуска producer/consumer;
 - smoke-check без создания искусственных смен, если нет согласованного production test client / sandbox data.
 
-## Подготовка Тестовых Данных
+## Подготовка тестовых данных
 
 Создать клиента:
 
@@ -112,7 +112,7 @@ Content-Type: application/json
 
 Начальный статус должен быть `A00_DRAFT`.
 
-## Kafka Contract
+## Kafka contract
 
 Topic:
 
@@ -143,7 +143,7 @@ Payload:
 }
 ```
 
-## Тест-Кейсы
+## Тест-кейсы
 
 ### TC-01. Валидный переход статуса публикует Kafka-событие
 
@@ -351,7 +351,7 @@ X-Operational-Role: operations
 - Ошибка обработки зафиксирована в `problem_events`.
 - Событие попадает в `problem_events` со статусом `dlq` и `error_code = unsupported_schema_version`.
 
-## Production Smoke Checklist
+## Production smoke checklist
 
 - Topic `operations.shift.status_changed` существует.
 - Producer `OMS5` стартует без ошибок Kafka.

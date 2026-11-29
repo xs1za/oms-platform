@@ -1,7 +1,7 @@
 """Сброс dev-контура OMS в Kind: схемы OMS1/OMS2/OMS5, topic-и и consumer groups Kafka.
 
 Скрипт работает только с dev-кластером Kind. Он не удаляет secrets, PVC,
-deployments, services и ingress, не трогает базы OMS3 и OMS4 и не переносит
+deployments, services и Gateway API, не трогает базы OMS3 и OMS4 и не переносит
 старые данные. Повторный запуск безопасен: пустая схема и отсутствующий topic
 не считаются ошибкой.
 
@@ -15,6 +15,13 @@ deployments, services и ingress, не трогает базы OMS3 и OMS4 и �
 
     python platform/docs/qa/reset_dev_data.py --namespace oms-qa
 
+Манифест Kafka применяется в namespace сброса: строки `namespace: oms` в
+`platform/k8s/kafka-dev.yaml` заменяются на целевой namespace, bootstrap Kafka
+строится как `kafka.<namespace>.svc.cluster.local:9092`.
+
+Если шаг сброса завершается ошибкой или прерывается, сервисы, уже
+остановленные скриптом, получают replicas, которые были до сброса.
+
 Переменные окружения:
 
     ALLOW_DEV_RESET   обязательное значение yes, иначе выход с кодом 2
@@ -24,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,12 +85,11 @@ DATABASES = [
 TOPICS = ["people.access.v1", "people.performer.v1", "operations.performer.v1"]
 CONSUMER_GROUPS = ["oms1.people.access", "oms5.people.performer", "oms2.operations.performer"]
 
-# В манифесте Job называется kafka-topics-init; старое имя поддерживается,
-# чтобы сброс работал и на кластерах, где Job создавали вручную под другим именем.
-JOB_NAMES = ["kafka-topics-init", "kafka-topic-init"]
-
-KAFKA_DEPLOYMENT = "kafka"
-KAFKA_BOOTSTRAP = "kafka.oms.svc.cluster.local:9092"
+# Kafka topics создаёт init-контейнер kafka-topics-init в pod audit-consumer.
+# В тестовом namespace без audit-consumer сброс создаёт нужные topic-и напрямую.
+KAFKA_STATEFULSET = "kafka"
+KAFKA_SERVICE = "kafka"
+KAFKA_PORT = 9092
 KAFKA_BIN = "/opt/kafka/bin"
 
 READY_PATHS = {
@@ -130,6 +137,71 @@ def kubectl(namespace: str, *args: str, check: bool = True) -> subprocess.Comple
     return run_kubectl(["-n", namespace, *args], check=check)
 
 
+def kafka_bootstrap(namespace: str) -> str:
+    return f"{KAFKA_SERVICE}.{namespace}.svc.cluster.local:{KAFKA_PORT}"
+
+
+def manifest_with_namespace(namespace: str) -> str:
+    """Текст манифеста с namespace целевого кластера.
+
+    В `kafka-dev.yaml` namespace зашит как `oms`, поэтому применение файла с
+    `-n другой-namespace` завершается ошибкой несовпадения. Для целевого
+    namespace манифест передаётся в kubectl через stdin с заменённым полем.
+    """
+    text = KAFKA_MANIFEST.read_text(encoding="utf-8")
+    if namespace == DEFAULT_NAMESPACE:
+        return text
+    pattern = re.compile(r"^(\s*)namespace:\s*oms\s*$", re.MULTILINE)
+    replaced, count = pattern.subn(lambda match: f"{match.group(1)}namespace: {namespace}", text)
+    if count == 0:
+        raise ResetError(
+            f"в {KAFKA_MANIFEST} не найдено поле 'namespace: oms': "
+            f"сброс в '{namespace}' без правки манифеста невозможен"
+        )
+    return replaced
+
+
+def deployment_replicas(namespace: str, name: str) -> int | None:
+    """Текущее число реплик deployment-а или None, если его нет."""
+    result = kubectl(
+        namespace,
+        "get",
+        "deployment",
+        name,
+        "-o",
+        "jsonpath={.spec.replicas}",
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    if not value:
+        return 1
+    try:
+        return int(value)
+    except ValueError:
+        return 1
+
+
+def restore_replicas(
+    namespace: str,
+    previous: dict[str, int],
+    scaled_down: list[str],
+) -> None:
+    """Возвращает replicas сервисам, остановленным до сбоя сброса."""
+    if not scaled_down:
+        return
+    log("Восстановление replicas после ошибки:")
+    for name in scaled_down:
+        target = previous.get(name, 1)
+        try:
+            kubectl(namespace, "scale", f"deployment/{name}", f"--replicas={target}")
+        except ResetError as error:
+            log(f"  {name}: не удалось вернуть replicas={target}: {error}")
+            continue
+        log(f"  {name}: replicas={target}")
+
+
 def current_context() -> str:
     result = run_kubectl(["config", "current-context"])
     context = result.stdout.strip()
@@ -158,16 +230,11 @@ def deployment_exists(namespace: str, name: str) -> bool:
     return result.returncode == 0
 
 
-def job_exists(namespace: str, name: str) -> bool:
-    result = kubectl(namespace, "get", "job", name, check=False)
-    return result.returncode == 0
-
-
 def kafka_exec(namespace: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     return kubectl(
         namespace,
         "exec",
-        f"deploy/{KAFKA_DEPLOYMENT}",
+        f"statefulset/{KAFKA_STATEFULSET}",
         "--",
         *args,
         check=check,
@@ -179,7 +246,7 @@ def list_topics(namespace: str) -> set[str]:
         namespace,
         f"{KAFKA_BIN}/kafka-topics.sh",
         "--bootstrap-server",
-        KAFKA_BOOTSTRAP,
+        kafka_bootstrap(namespace),
         "--list",
     )
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
@@ -190,7 +257,7 @@ def list_consumer_groups(namespace: str) -> set[str]:
         namespace,
         f"{KAFKA_BIN}/kafka-consumer-groups.sh",
         "--bootstrap-server",
-        KAFKA_BOOTSTRAP,
+        kafka_bootstrap(namespace),
         "--list",
     )
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
@@ -215,9 +282,9 @@ def print_targets(namespace: str) -> None:
     log("  consumer groups:")
     for group in CONSUMER_GROUPS:
         log(f"    - {group}")
-    log("  Job инициализации topic-ов:")
-    for job in JOB_NAMES:
-        log(f"    - {job}")
+    log("  инициализация topic-ов:")
+    log("    - initContainer kafka-topics-init в deployment audit-consumer")
+    log("    - при отсутствии audit-consumer topic-и создаются напрямую")
 
 
 def require_confirmation() -> None:
@@ -289,7 +356,7 @@ def delete_topics(namespace: str) -> None:
             namespace,
             f"{KAFKA_BIN}/kafka-topics.sh",
             "--bootstrap-server",
-            KAFKA_BOOTSTRAP,
+            kafka_bootstrap(namespace),
             "--delete",
             "--if-exists",
             "--topic",
@@ -321,7 +388,7 @@ def delete_consumer_groups(namespace: str) -> None:
                 namespace,
                 f"{KAFKA_BIN}/kafka-consumer-groups.sh",
                 "--bootstrap-server",
-                KAFKA_BOOTSTRAP,
+                kafka_bootstrap(namespace),
                 "--delete",
                 "--group",
                 group,
@@ -348,20 +415,39 @@ def verify_consumer_groups_absent(namespace: str) -> None:
 def recreate_topics(namespace: str) -> None:
     if not KAFKA_MANIFEST.exists():
         raise ResetError(f"манифест Kafka не найден: {KAFKA_MANIFEST}")
-    for job in JOB_NAMES:
-        if job_exists(namespace, job):
-            log(f"  Job {job}: удаляется")
-            kubectl(namespace, "delete", "job", job, "--ignore-not-found")
-    log(f"  применяется {KAFKA_MANIFEST}")
-    run_kubectl(["apply", "-f", str(KAFKA_MANIFEST)])
-    log("  ожидание завершения Job инициализации topic-ов")
-    kubectl(
-        namespace,
-        "wait",
-        "--for=condition=complete",
-        f"job/{JOB_NAMES[0]}",
-        "--timeout=300s",
+    log(f"  применяется {KAFKA_MANIFEST} (namespace {namespace})")
+    run_kubectl(
+        ["apply", "-n", namespace, "-f", "-"],
+        stdin_text=manifest_with_namespace(namespace),
     )
+    if deployment_exists(namespace, "audit-consumer"):
+        log("  перезапуск audit-consumer для запуска init-контейнера topic-ов")
+        kubectl(namespace, "rollout", "restart", "deployment/audit-consumer")
+        kubectl(
+            namespace,
+            "rollout",
+            "status",
+            "deployment/audit-consumer",
+            "--timeout=300s",
+        )
+        return
+
+    log("  audit-consumer отсутствует: topic-и создаются напрямую")
+    for topic in TOPICS:
+        kafka_exec(
+            namespace,
+            f"{KAFKA_BIN}/kafka-topics.sh",
+            "--bootstrap-server",
+            kafka_bootstrap(namespace),
+            "--create",
+            "--if-not-exists",
+            "--topic",
+            topic,
+            "--partitions",
+            "3",
+            "--replication-factor",
+            "1",
+        )
 
 
 def verify_topics_present(namespace: str) -> None:
@@ -425,6 +511,12 @@ def main() -> None:
     parser.add_argument("--namespace", default=None, help="namespace, отличный от oms (только явно)")
     args = parser.parse_args()
 
+    # Исходные replicas и сервисы, уже остановленные сбросом. Нужны, чтобы
+    # вернуть контур в рабочее состояние, если шаг сброса завершится ошибкой.
+    previous_replicas: dict[str, int] = {}
+    scaled_down: list[str] = []
+    namespace: str | None = None
+
     try:
         context = current_context()
         if not any(marker in context for marker in ALLOWED_CONTEXT_MARKERS):
@@ -443,7 +535,13 @@ def main() -> None:
 
         log("Масштабирование сервисов в 0:")
         for name in SERVICES:
+            replicas = deployment_replicas(namespace, name)
+            if replicas is None:
+                scale(namespace, name, 0)
+                continue
+            previous_replicas[name] = replicas
             scale(namespace, name, 0)
+            scaled_down.append(name)
         log("Ожидание завершения подов:")
         for name in SERVICES:
             wait_pods_gone(namespace, name)
@@ -474,8 +572,15 @@ def main() -> None:
 
         log("Сброс dev-контура завершён")
     except ResetError as error:
+        if namespace is not None:
+            restore_replicas(namespace, previous_replicas, scaled_down)
         log(f"Ошибка сброса: {error}")
         sys.exit(1)
+    except BaseException:
+        # Ctrl+C и прочие прерывания: контур не должен остаться в 0 реплик.
+        if namespace is not None:
+            restore_replicas(namespace, previous_replicas, scaled_down)
+        raise
 
 
 if __name__ == "__main__":

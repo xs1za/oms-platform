@@ -1,8 +1,8 @@
-# OpenLens / Freelens Guide For Kind Cluster
+# OpenLens / Freelens guide for kind cluster
 
 Документ описывает установку и использование OpenLens/Freelens для локального Kubernetes kind-кластера `oms-cluster`.
 
-## Что Использовать
+## Что использовать
 
 OpenLens как проект больше не развивается активно. На практике для той же задачи можно использовать:
 
@@ -12,7 +12,7 @@ OpenLens как проект больше не развивается актив
 
 Для локальной разработки с kind достаточно `OpenLens` или `Freelens`.
 
-## Установка Через Chocolatey
+## Установка через Chocolatey
 
 Откройте PowerShell от имени администратора.
 
@@ -52,7 +52,7 @@ Get-CimInstance Win32_Process |
   Select-Object ProcessId,Name,CommandLine
 ```
 
-## Установка Без Chocolatey
+## Установка без Chocolatey
 
 Если Chocolatey недоступен или нет прав администратора:
 
@@ -61,7 +61,7 @@ Get-CimInstance Win32_Process |
 3. Установите приложение в user profile, если installer поддерживает per-user installation.
 4. Запустите приложение из Start Menu или из папки установки.
 
-## Подготовить Kind Cluster
+## Подготовить kind cluster
 
 Перед запуском OpenLens/Freelens проверьте, что kind-кластер существует и выбран правильный context:
 
@@ -84,7 +84,7 @@ Kubeconfig обычно находится здесь:
 %USERPROFILE%\.kube\config
 ```
 
-## Подключение К Кластеру В OpenLens/Freelens
+## Подключение к кластеру в OpenLens/Freelens
 
 1. Запустите OpenLens/Freelens.
 2. Откройте раздел `Catalog` или `Clusters`.
@@ -103,7 +103,7 @@ kind-oms-cluster
 
 6. Откройте cluster dashboard.
 
-## Подключение Метрик Prometheus
+## Подключение метрик Prometheus
 
 Метрики кластера для OpenLens/Freelens собирает Prometheus из manifest `platform/k8s/prometheus.yaml`. В том же manifest разворачивается `kube-state-metrics`, который отдает состояние pod-ов, deployments и namespace-ов.
 
@@ -121,7 +121,7 @@ kubectl -n oms rollout status deployment/kube-state-metrics
 kubectl -n oms get svc prometheus prometheus-server kube-state-metrics prometheus-node-exporter
 ```
 
-Проверить targets Prometheus через Ingress:
+Проверить targets Prometheus через Gateway:
 
 ```text
 http://prometheus.oms.local/targets
@@ -160,7 +160,7 @@ kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v
 
 После сохранения настроек в dashboard кластера должны отображаться метрики CPU, memory и состояние workloads. Если метрики не появились сразу, обновите cluster dashboard или перезапустите OpenLens/Freelens.
 
-## Что Смотреть В UI
+## Что смотреть в UI
 
 ### Nodes
 
@@ -177,7 +177,7 @@ Node должен быть `Ready`.
 Основные namespaces:
 
 - `oms`
-- `ingress-nginx`
+- `envoy-gateway-system`
 - `kube-system`
 
 ### Workloads
@@ -187,11 +187,13 @@ Node должен быть `Ready`.
 - `kafka`
 - `akhq`
 - `rabbitmq`
+- `mailhog`
 - `oms1`
 - `oms2`
 - `oms2-postgres`
 - `oms3`
 - `oms4`
+- `oms4-email-worker`
 - `oms5`
 
 Все должны быть `Ready`.
@@ -228,15 +230,17 @@ Node должен быть `Ready`.
 - pod status;
 - deployment availability.
 
-### Ingress
+### Gateway API
 
-Проверьте ingress:
+Проверьте `Gateway` и `HTTPRoute`:
 
 ```text
-oms-ingress
-prometheus-ingress
-kafka-ui-ingress
-rabbitmq-ingress
+oms-gateway
+oms-web
+prometheus
+kafka-ui
+rabbitmq
+mailhog
 ```
 
 Host:
@@ -246,6 +250,7 @@ oms.local
 prometheus.oms.local
 kafka.oms.local
 rabbitmq.oms.local
+mailhog.oms.local
 ```
 
 Routes:
@@ -259,7 +264,7 @@ Routes:
 - `http://kafka.oms.local` - AKHQ для Kafka
 - `http://rabbitmq.oms.local` - RabbitMQ Management UI
 
-### Persistent Volumes
+### Persistent volumes
 
 Проверьте OMS2 Postgres storage:
 
@@ -273,9 +278,9 @@ Routes:
 D:\ProjectsDocker\extrawork\.runtime\oms2-postgres-data
 ```
 
-## Частые Действия В UI
+## Частые действия в UI
 
-### Посмотреть Logs
+### Посмотреть logs
 
 1. Namespace `oms`.
 2. Workloads или Pods.
@@ -288,7 +293,7 @@ CLI-аналог:
 kubectl -n oms logs deployment/oms1 --tail=100
 ```
 
-### Exec В Pod
+### Exec в pod
 
 1. Namespace `oms`.
 2. Выберите pod.
@@ -300,7 +305,7 @@ CLI-аналог:
 kubectl -n oms exec -it deployment/oms3 -- /bin/sh
 ```
 
-### Перезапустить Deployment
+### Перезапустить deployment
 
 В UI можно удалить pod, Kubernetes создаст новый. Безопаснее через CLI:
 
@@ -309,7 +314,7 @@ kubectl -n oms rollout restart deployment/oms3
 kubectl -n oms rollout status deployment/oms3
 ```
 
-### Port Forward
+### Port forward
 
 В UI можно открыть port-forward у service/pod, если build поддерживает эту функцию.
 
@@ -325,7 +330,7 @@ kubectl -n oms port-forward service/oms1 8001:80
 http://localhost:8001/docs
 ```
 
-## Проверка Снаружи После Изменений
+## Проверка снаружи после изменений
 
 ```powershell
 curl http://oms.local/oms1/health
@@ -338,6 +343,6 @@ curl http://kafka.oms.local
 curl http://rabbitmq.oms.local
 ```
 
-## Важное Ограничение
+## Важное ограничение
 
 OpenLens/Freelens использует ваш текущий kubeconfig. Если кластер был пересоздан, перезапустите приложение или обновите cluster connection, чтобы UI перечитал kubeconfig.

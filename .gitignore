@@ -7,3 +7,4 @@ __pycache__/
 .runtime/
 issues_github
 SMART_DEVELOPMENT_TASK_TEMPLATE.md
+DOCKER_TUNING.md

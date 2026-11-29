@@ -1,4 +1,4 @@
-# OMS Platform
+# OMS platform
 
 `oms-platform` содержит общую инфраструктуру, API-контракты и документацию для локальной работы с OMS1-OMS5 в Kubernetes/kind.
 
@@ -17,12 +17,13 @@ oms5-operations-service
 ```text
 contracts/          OpenAPI source of truth и Postman collection
 docs/               инструкции, архитектура и runbooks
-k8s/                kind, Kafka, RabbitMQ, Prometheus, Ingress и production manifests
+k8s/                kind, Kafka, RabbitMQ, OpenSearch, Prometheus, Gateway API и production manifests
+audit_consumer/     consumer audit-событий OMS в OpenSearch
 scripts/            генерация Postman collection и запуск integration tests
 tests/integration/  межсервисные integration tests
 ```
 
-## Integration Tests
+## Integration tests
 
 Запускать из корня workspace через virtualenv:
 
@@ -49,10 +50,32 @@ python platform/scripts/generate_postman_collection.py
 
 - `docs/K8S_FULL_SETUP.md` - локальный запуск Kubernetes/kind.
 - `docs/PROBLEM_EVENT_WORKERS_PRODUCTION_RUNBOOK.md` - production-развертывание workers OMS3/OMS4.
+- `docs/AUDIT_PIPELINE.md` - Kafka topic, consumer, OpenSearch, ISM, replay и алерты audit-событий.
+- `docs/OPENSEARCH_RUNBOOK.md` - эксплуатация OpenSearch, поиск, Dashboards, ISM и диагностика.
 - `docs/POSTMAN_OPENAPI_WORKFLOW.md` - OpenAPI и Postman workflow.
 - `docs/SWAGGER_UPDATE_GUIDE.md` - публикация OpenAPI в Swagger UI.
 - `docs/API_VERSIONING_AND_REPO_COMMITS.md` - API versioning и multi-repo workflow.
 - `docs/ARCHITECTURAL DESIGN.md` - архитектурное описание платформы.
-- `docs/OMS5_SHIFT_DESIGN.md` - legacy OMS5 Shift Domain Design.
 - `docs/OPENLENS_GUIDE.md` - OpenLens/Freelens для kind-кластера.
 - `docs/kafka_interservice_sequence.puml` - Kafka topic inventory and interservice flows for OMS1-OMS5.
+
+## Хранимые домены в БД сервисов
+
+| Сервис   | Домены                                                                                                                                                      | Таблицы / модели                                                                                                                                                                                                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **OMS1** | Аутентификация, роли и доступ, операторская занятость, внешние membership, проекция доступа из OMS2                                                         | `users`, `user_login_methods`, `service_clients`, `operator_positions`, `operator_employment_periods`, `operator_position_assignments`, `external_organization_memberships`, `access_role_assignments`, `access_event_inbox`, `access_consumer_state`                                                  |
+| **OMS2** | People master data, имена и merge, контакты, адреса/гео, документы и идентификаторы, performer profile и занятость, shift facts из OMS5, outbox/idempotency | `Address`, `Person`, `PersonContact`, `PersonAddress`, `PersonDocument`, `PersonIdentifier`, `PersonNameHistory`, `PersonMerge`, `PerformerProfile`, `PerformerWorkPeriod`, `PerformerEngagementTypeChange`, `PerformerShiftFact`, `OperationsEventInbox`, `IntegrationOutbox`, `ApiIdempotencyRecord` |
+| **OMS3** | Report tasks, problem events, audit outbox, dedup shift status                                                                                              | `report_tasks`, `problem_events`, `problem_event_actions`, `problem_event_outbox`, `audit_outbox`, `processed_shift_status_events`                                                                                                                                                                     |
+| **OMS4** | Email-шаблоны и доставки, problem events, audit outbox, dedup shift status                                                                                  | `notification_templates`, `notification_deliveries`, `problem_events`, `problem_event_actions`, `problem_event_outbox`, `audit_outbox`, `processed_shift_status_events`                                                                                                                                |
+| **OMS5** | Клиенты и объекты, смены и FSM, офферы и назначения, табели, проекция исполнителя из OMS2, outbox/inbox                                                     | `client_node_types`, `clients`, `performers`, `shifts`, `shift_status_history`, `offer_campaigns`, `shift_offers`, `shift_offer_views`, `shift_assignments`, `timesheets`, `person_event_inbox`, `person_consumer_state`, `operations_outbox`                                                          |
+
+Ключевые уточнения:
+
+- **OMS2 — master data** для Person, документов, идентификаторов, адресов и performer profile.
+- **OMS5 `performers`** — не master data, а локальная проекция из OMS2 `people.performer.v1`.
+- **OMS2 `PerformerShiftFact`** — проекция фактов смен из OMS5 `operations.performer.v1`.
+- **OMS3 и OMS4** имеют каждый свою локальную схему problem events/audit; это не общая БД.
+- **OMS3** хранит метаданные отчётов в `report_tasks`; сами XLSX-файлы лежат на диске/PVC, не в PostgreSQL.
+- **OMS5** — master для clients, shifts, offers, assignments, timesheets. `Operations Store` — слишком узкий ярлык: там ещё клиенты, офферы и табели.
+
+Служебные `schema_migrations` / `django_migrations` не считаю бизнес-доменами.

@@ -1,4 +1,4 @@
-# API Versioning And Multi-Repo Commit Guide
+# API versioning and multi-repo commit guide
 
 Документ описывает правила версионирования API и рекомендуемые коммиты для выбранной схемы `Multi-Repo`: каждая команда владеет отдельным репозиторием своего сервиса, а общие контракты и инфраструктура живут в platform repo.
 
@@ -86,7 +86,7 @@ MAJOR повышается при breaking changes:
 0.2.0 -> 1.0.0
 ```
 
-## Contract-First Workflow
+## Contract-first workflow
 
 1. Создать branch в `oms-platform`.
 2. Изменить `platform/contracts/openapi_oms_microservices.json`.
@@ -105,9 +105,9 @@ python -m json.tool platform/contracts/postman_oms_microservices_collection.json
 
 5. Открыть PR в `oms-platform` с описанием затронутых сервисов.
 6. После принятия contract PR команда сервиса реализует изменение в своем repo.
-7. Platform repo обновляет deployment manifests или docs, если изменились ports, env vars, probes или ingress routes.
+7. Platform repo обновляет deployment manifests или docs, если изменились ports, env vars, probes или Gateway API routes.
 
-## Kafka И Task Queue Boundaries
+## Kafka и task queue boundaries
 
 Kafka events в `platform/contracts` и service docs трактуются как domain/integration events, а не как команды на выполнение работы.
 
@@ -182,7 +182,7 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 
 Правило для PR: если изменение добавляет Kafka consumer, PR должен явно указать идемпотентность, обработку ошибок, `problem_events` поведение и влияние на commit Kafka offset.
 
-## Task Codes
+## Task codes
 
 Для задач, инструкций, тест-кейсов, pull requests и коммитов используется единый формат кода:
 
@@ -206,7 +206,7 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 | `OMS4` | OMS4 Notification Service |
 | `OMS5` | OMS5 Operations Service |
 | `OMS` | Общие кросс-сервисные задачи и epics |
-| `INFRA` | Инфраструктура: Kafka, RabbitMQ, Kubernetes, ingress, brokers |
+| `INFRA` | Инфраструктура: Kafka, RabbitMQ, Kubernetes, Gateway API, brokers |
 | `QA` | Тест-планы и тест-кейсы |
 | `DOC` | Документация, инструкции, OpenAPI/Postman |
 
@@ -233,6 +233,9 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 | `OMS4-INT-0001` | Consumer `operations.shift.status_changed` в OMS4 и решение по уведомлениям |
 | `OMS3-ADMIN-0001` | `problem_events` и admin endpoints в OMS3 |
 | `OMS4-ADMIN-0001` | `problem_events` и admin endpoints в OMS4 |
+| `OMS-ADMIN-0001` | Problem events: PostgreSQL, API и журнал ручных действий |
+| `OMS-ADMIN-0002` | Problem events: асинхронная обработка, audit pipeline и ретенция |
+| `OMS-ADMIN-0003` | Консоль problem events: курсорная пагинация, карточка и статусы действий |
 | `OMS3-INT-0002` | Retry/reprocess Kafka-событий через RabbitMQ в OMS3 |
 | `OMS4-INT-0002` | Retry/reprocess Kafka-событий через RabbitMQ в OMS4 |
 | `INFRA-OPS-0001` | RabbitMQ DLX/TTL topology для `problem_events` |
@@ -268,7 +271,7 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 Refs: OMS5-INT-0001
 ```
 
-## Branch Naming
+## Branch naming
 
 Для platform:
 
@@ -286,7 +289,7 @@ fix/health-trailing-slash
 chore/k8s-probes
 ```
 
-## Commit Style
+## Commit style
 
 Используем Conventional Commits:
 
@@ -305,7 +308,7 @@ chore/k8s-probes
 - `contract` - изменение API-контракта в platform repo.
 
 
-## Pull Request Checklist
+## Pull request checklist
 
 Для platform PR:
 
