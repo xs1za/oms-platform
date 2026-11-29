@@ -1,0 +1,769 @@
+[
+  {
+    "id": "ops-problem-events-tab",
+    "type": "tab",
+    "label": "Ops: Problem Events",
+    "disabled": false,
+    "info": "Консоль problem events OMS3/OMS4 по контракту 2.0.0.\n\nСписок: GET /admin/problem-events?limit=50, объединение OMS3 и OMS4 по first_failed_at desc, id desc, курсоры X-Next-Cursor. Карточка: ProblemEvent с payload и manual_actions. Действия через HTTP API с комментарием. Reprocess опрашивается polling; RabbitMQ не используется."
+  },
+  {
+    "id": "ops-ui-base",
+    "type": "ui-base",
+    "name": "OMS Ops",
+    "path": "/ops",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "default",
+    "titleBarStyle": "default",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 1,
+    "showDisconnectNotification": true,
+    "allowInstall": false
+  },
+  {
+    "id": "ops-ui-theme",
+    "type": "ui-theme",
+    "name": "OMS Ops",
+    "colors": {
+      "surface": "#fcfcfd",
+      "primary": "#0d74ce",
+      "bgPage": "#f9f9fb",
+      "groupBg": "#ffffff",
+      "groupOutline": "#d9d9e0"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "ops-ui-page-problem-events",
+    "type": "ui-page",
+    "ui": "ops-ui-base",
+    "name": "Problem Events",
+    "path": "/problem-events",
+    "icon": "support_agent",
+    "layout": "grid",
+    "theme": "ops-ui-theme",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": 0,
+        "cols": 3
+      },
+      {
+        "name": "Tablet",
+        "px": 576,
+        "cols": 6
+      },
+      {
+        "name": "Small Desktop",
+        "px": 768,
+        "cols": 9
+      },
+      {
+        "name": "Desktop",
+        "px": 1024,
+        "cols": 12
+      }
+    ],
+    "tabs": [],
+    "order": 1,
+    "className": "",
+    "visible": "true"
+  },
+  {
+    "id": "ops-ui-group-toolbar",
+    "type": "ui-group",
+    "name": "Управление",
+    "page": "ops-ui-page-problem-events",
+    "width": 12,
+    "height": 2,
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": true,
+    "disabled": false,
+    "groupType": "default",
+    "keepLoaded": false
+  },
+  {
+    "id": "ops-ui-group-table",
+    "type": "ui-group",
+    "name": "Список событий",
+    "page": "ops-ui-page-problem-events",
+    "width": 12,
+    "height": 8,
+    "order": 2,
+    "showTitle": true,
+    "className": "",
+    "visible": true,
+    "disabled": false,
+    "groupType": "default",
+    "keepLoaded": false
+  },
+  {
+    "id": "ops-ui-group-detail",
+    "type": "ui-group",
+    "name": "Карточка события",
+    "page": "ops-ui-page-problem-events",
+    "width": 12,
+    "height": 18,
+    "order": 3,
+    "showTitle": true,
+    "className": "",
+    "visible": true,
+    "disabled": false,
+    "groupType": "default",
+    "keepLoaded": false
+  },
+  {
+    "id": "ops-inject-start",
+    "type": "inject",
+    "z": "ops-problem-events-tab",
+    "name": "Start",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 20,
+    "y": 40,
+    "wires": [
+      [
+        "ops-fn-dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "ops-ui-control-connect",
+    "type": "ui-control",
+    "z": "ops-problem-events-tab",
+    "name": "On page connect",
+    "ui": "ops-ui-base",
+    "events": "connect",
+    "outputs": 1,
+    "inputMode": "payload",
+    "actions": [],
+    "x": 20,
+    "y": 100,
+    "wires": [
+      [
+        "ops-fn-dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "ops-inject-poll",
+    "type": "inject",
+    "z": "ops-problem-events-tab",
+    "name": "Poll tick",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "1",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 20,
+    "y": 160,
+    "wires": [
+      [
+        "ops-fn-poll-tick"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-poll-tick",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Poll action status",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst state = flow.get('poll_state') || {};\nif (!state.active) return null;\nif (!flow.get('selected_id') || !flow.get('selected_service')) {\n  state.active = false;\n  flow.set('poll_state', state);\n  flow.set('action_poll_timer', null);\n  return null;\n}\nconst started = state.started_at || NOW();\nconst elapsed = NOW() - started;\nif (elapsed >= POLL_TIMEOUT) {\n  state.active = false;\n  state.warning = true;\n  flow.set('poll_state', state);\n  flow.set('action_poll_timer', null);\n  return [{ payload: { detail_ui: true } }, null];\n}\nconst interval = elapsed < FAST_WINDOW && (state.errors || 0) < 3 ? FAST : SLOW;\nconst last = flow.get('poll_last_request') || 0;\nif (NOW() - last < interval) return null;\nflow.set('poll_last_request', NOW());\nconst request = detailRequest('poll');\nreturn [null, request];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 260,
+    "y": 160,
+    "wires": [
+      [
+        "ops-fn-detail-ui"
+      ],
+      [
+        "ops-http-detail"
+      ]
+    ]
+  },
+  {
+    "id": "ops-ui-template-toolbar",
+    "type": "ui-template",
+    "z": "ops-problem-events-tab",
+    "group": "ops-ui-group-toolbar",
+    "name": "Page toolbar",
+    "order": 1,
+    "width": 12,
+    "height": 2,
+    "head": "",
+    "format": "<template>\n  <div class=\"ops-toolbar\">\n    <div class=\"d-flex align-center flex-wrap ga-2 mb-2\">\n      <v-btn size=\"small\" variant=\"tonal\" prepend-icon=\"mdi-refresh\"\n             :disabled=\"loading\" @click=\"sendCommand('refresh')\">Обновить</v-btn>\n      <span class=\"text-body-2 font-weight-medium\">Всего: {{ total }}</span>\n      <span class=\"text-caption text-medium-emphasis\">OMS3: {{ counts.oms3 }} · OMS4: {{ counts.oms4 }}</span>\n      <v-progress-circular v-if=\"loading\" indeterminate size=\"18\" width=\"2\"></v-progress-circular>\n    </div>\n    <v-alert v-if=\"banner\" :type=\"banner.kind === 'error' ? 'error' : 'warning'\"\n             variant=\"tonal\" density=\"compact\" class=\"mb-0\" closable @click:close=\"clearBanner\">\n      <div class=\"d-flex align-center flex-wrap ga-2\">\n        <span>{{ banner.message }}</span>\n        <code v-if=\"banner.code\">({{ banner.code }})</code>\n        <v-btn v-if=\"retryMode\" size=\"x-small\" variant=\"flat\" color=\"primary\"\n               @click=\"sendCommand('retry')\">Повторить</v-btn>\n      </div>\n    </v-alert>\n    <div v-else-if=\"empty\" class=\"text-body-2 text-medium-emphasis\">Событий нет</div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return { localBannerCleared: false };\n  },\n  computed: {\n    data() { return this.msg?.payload || {}; },\n    counts() { return this.data.counts || { oms3: 0, oms4: 0 }; },\n    total() { return this.data.total || 0; },\n    loading() { return !!this.data.loading; },\n    empty() { return !!this.data.empty; },\n    retryMode() { return this.data.retry_mode || null; },\n    banner() { return this.localBannerCleared ? null : (this.data.banner || null); }\n  },\n  watch: {\n    'msg.payload.banner'(value) { if (value) this.localBannerCleared = false; }\n  },\n  methods: {\n    sendCommand(command) { this.send({ payload: command }); },\n    clearBanner() { this.localBannerCleared = true; }\n  }\n};\n</script>\n\n<style>\n.ops-toolbar { width: 100%; }\n</style>\n",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 260,
+    "y": 40,
+    "wires": [
+      [
+        "ops-fn-dispatch"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-dispatch",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Build page request",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst command = typeof msg.payload === 'string' ? msg.payload : (msg.payload && msg.payload.command);\nconst loading = !!flow.get('page_loading');\nconst state = flow.get('page_state');\nconst history = flow.get('page_history') || [];\n\nfunction begin(mode, work, fetchServices) {\n  work.mode = mode;\n  work.retry_mode = null;\n  flow.set('work_state', work);\n  flow.set('work_mode', mode);\n  flow.set('page_loading', true);\n  msg.work = work;\n  msg.fetchQueue = fetchServices || [];\n  return [msg, null];\n}\nfunction refresh() {\n  clearPollTimer();\n  const work = freshState(1);\n  flow.set('last_page_load_at', NOW());\n  flow.set('page_history', []);\n  flow.set('page_state', work);\n  return begin('first', work, ['oms3', 'oms4']);\n}\nif (command === 'prev') {\n  if (!history.length) return null;\n  const restored = history[history.length - 1];\n  flow.set('page_history', history.slice(0, -1));\n  flow.set('page_state', restored);\n  flow.set('page_loading', false);\n  logSafe('problem-events page restored', { page: restored.number });\n  return [null, { payload: { render: true } }];\n}\nif (loading) return null;\nif (command === 'refresh') return refresh();\nconst lastLoad = flow.get('last_page_load_at') || 0;\nif (NOW() - lastLoad < 3000) return null;\nif (command === 'retry') {\n  if (!state || state.retry_mode === 'first' || state.incomplete) return refresh();\n  const failed = ['oms3', 'oms4'].filter((service) => state.errors && state.errors[service]);\n  if (!failed.length) return null;\n  const work = clone(state);\n  work.number = state.number + 1;\n  work.errors = { oms3: null, oms4: null };\n  work.banner = null;\n  work.retry_mode = null;\n  return begin('retry_next', work, failed);\n}\nif (command === 'next') {\n  if (!state || state.incomplete || (state.errors && (state.errors.oms3 || state.errors.oms4))) return null;\n  const available = (state.buffers.oms3 || []).length || (state.buffers.oms4 || []).length ||\n    !state.exhausted.oms3 || !state.exhausted.oms4;\n  if (!available) return null;\n  const work = clone(state);\n  work.number = state.number + 1;\n  work.banner = null;\n  work.retry_mode = null;\n  const needed = ['oms3', 'oms4'].filter((service) => !(work.buffers[service] || []).length && !work.exhausted[service]);\n  return begin('next', work, needed);\n}\nreturn refresh();\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 260,
+    "y": 120,
+    "wires": [
+      [
+        "ops-fn-fetch-next"
+      ],
+      [
+        "ops-fn-render"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-fetch-next",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Fetch next service",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst work = msg.work;\nconst queue = msg.fetchQueue || [];\nif (work && queue.length) {\n  const service = queue.shift();\n  msg.fetchQueue = queue;\n  msg.fetch_service = service;\n  work.pending = work.pending || { oms3: false, oms4: false };\n  work.pending[service] = true;\n  const cursor = work.cursors ? work.cursors[service] : null;\n  let url = BASE + '/' + service + '/admin/problem-events?limit=' + FETCH_LIMIT;\n  if (cursor) url += '&cursor=' + encodeURIComponent(cursor);\n  msg.url = url;\n  msg.headers = Object.assign({}, headers);\n  msg.requestTimeout = 10000;\n  node.log('problem-events list request service=' + service + ' page=' + work.number + ' cursor_len=' + (cursor ? cursor.length : 0));\n  return [msg, null];\n}\nreturn [null, msg];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 520,
+    "y": 120,
+    "wires": [
+      [
+        "ops-http-list"
+      ],
+      [
+        "ops-fn-assemble"
+      ]
+    ]
+  },
+  {
+    "id": "ops-http-list",
+    "type": "http request",
+    "z": "ops-problem-events-tab",
+    "name": "List problem events",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": false,
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": true,
+    "headers": [],
+    "x": 760,
+    "y": 60,
+    "wires": [
+      [
+        "ops-fn-handle-list"
+      ]
+    ]
+  },
+  {
+    "id": "ops-catch-list",
+    "type": "catch",
+    "z": "ops-problem-events-tab",
+    "name": "List network errors",
+    "scope": [
+      "ops-http-list"
+    ],
+    "uncaught": false,
+    "x": 760,
+    "y": 120,
+    "wires": [
+      [
+        "ops-fn-list-network"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-list-network",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Record list network error",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst work = msg.work;\nconst service = msg.fetch_service || msg.service;\nif (!work || !service) return null;\nwork.pending = work.pending || { oms3: false, oms4: false };\nwork.pending[service] = false;\nwork.errors[service] = { code: 'network_error', message: 'Нет связи с сервисом' };\nlogSafe('problem-events list network error', { service: service, code: 'network_error' });\nmsg.work = work;\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 980,
+    "y": 120,
+    "wires": [
+      [
+        "ops-fn-fetch-next"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-handle-list",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Handle list response",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst work = msg.work;\nconst service = msg.fetch_service || msg.service;\nif (!work || !service) return null;\nconst status = msg.statusCode || 0;\nconst body = msg.payload;\nwork.pending = work.pending || { oms3: false, oms4: false };\nwork.pending[service] = false;\nif (status >= 200 && status < 300 && Array.isArray(body)) {\n  const rawCursor = msg.headers && msg.headers['x-next-cursor'];\n  const cursor = Array.isArray(rawCursor) ? rawCursor[0] : rawCursor;\n  work.buffers[service] = body.map((row) => Object.assign({}, row, { _service: service }));\n  work.cursors[service] = cursor || null;\n  work.exhausted[service] = !cursor || body.length === 0;\n  work.errors[service] = null;\n} else if (status >= 200 && status < 300) {\n  work.errors[service] = { code: 'contract_error', message: 'Ответ списка не является массивом' };\n} else {\n  work.errors[service] = parseError(status, body);\n}\nif (work.errors[service]) {\n  logSafe('problem-events list error', { service: service, code: work.errors[service].code || status });\n}\nmsg.work = work;\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 980,
+    "y": 60,
+    "wires": [
+      [
+        "ops-fn-fetch-next"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-assemble",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Assemble page",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst work = msg.work;\nif (!work) return null;\nconst pending = work.pending || { oms3: false, oms4: false };\nif (pending.oms3 || pending.oms4) return null;\nconst errors = work.errors || {};\nconst hasErrors = !!(errors.oms3 || errors.oms4);\nconst failed = ['oms3', 'oms4'].filter((service) => errors[service]);\nconst invalidCursor = failed.find((service) => errors[service] && errors[service].code === 'invalid_cursor');\n\nif (invalidCursor && !work.cursor_reset) {\n  const reset = freshState(1);\n  reset.cursor_reset = true;\n  reset.banner = { kind: 'warning', code: 'invalid_cursor', message: 'Курсор сброшен, показана первая страница' };\n  flow.set('page_history', []);\n  flow.set('work_state', reset);\n  flow.set('work_mode', 'first');\n  flow.set('page_loading', true);\n  msg.work = reset;\n  msg.fetchQueue = ['oms3', 'oms4'];\n  logSafe('problem-events cursor reset', { code: 'invalid_cursor' });\n  return [null, msg];\n}\n\nlet rows = (work.rows || []).slice();\nwhile (rows.length < MAX_ROWS) {\n  const heads = [];\n  for (const service of ['oms3', 'oms4']) {\n    const buffer = work.buffers[service] || [];\n    if (buffer.length) heads.push({ service: service, row: buffer[0] });\n  }\n  if (heads.length) {\n    heads.sort((a, b) => isNewer(a.row, b.row) ? -1 : (isNewer(b.row, a.row) ? 1 : 0));\n    rows.push(heads[0].row);\n    work.buffers[heads[0].service].shift();\n    continue;\n  }\n  const needed = ['oms3', 'oms4'].filter((service) => !work.exhausted[service] && !errors[service]);\n  if (needed.length) {\n    work.rows = dedupe(rows);\n    msg.work = work;\n    msg.fetchQueue = needed;\n    return [null, msg];\n  }\n  break;\n}\nwork.rows = dedupe(rows);\nwork.errors = hasErrors ? errors : { oms3: null, oms4: null };\nwork.incomplete = hasErrors;\nwork.banner = hasErrors\n  ? errorBanner(errors)\n  : (work.banner && work.banner.code === 'invalid_cursor' ? work.banner : null);\nwork.retry_mode = hasErrors ? 'first' : null;\nif (work.mode === 'next' || work.mode === 'retry_next') {\n  const current = flow.get('page_state');\n  const history = flow.get('page_history') || [];\n  if (current) history.push(snapshot(current));\n  while (history.length > 20) history.shift();\n  flow.set('page_history', history);\n} else {\n  flow.set('page_history', []);\n}\nflow.set('page_state', work);\nflow.set('page_loading', false);\nflow.set('work_state', null);\nlogSafe(hasErrors ? 'problem-events partial list loaded' : 'problem-events list loaded', { page: work.number });\nreturn [{ payload: { render: true } }, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1200,
+    "y": 60,
+    "wires": [
+      [
+        "ops-fn-render"
+      ],
+      [
+        "ops-fn-fetch-next"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-render",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Render page",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst state = flow.get('page_state') || freshState(1);\nconst rows = state.rows || [];\nconst counts = {\n  oms3: rows.filter((row) => row._service === 'oms3').length,\n  oms4: rows.filter((row) => row._service === 'oms4').length\n};\nconst toolbar = {\n  total: rows.length,\n  counts: counts,\n  loading: !!flow.get('page_loading'),\n  empty: rows.length === 0 && !state.banner,\n  banner: state.banner || null,\n  retry_mode: state.retry_mode || null\n};\nreturn [[{ payload: rows }], [{ payload: toolbar }]];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1420,
+    "y": 40,
+    "wires": [
+      [
+        "ops-ui-table-events"
+      ],
+      [
+        "ops-ui-template-toolbar"
+      ]
+    ]
+  },
+  {
+    "id": "ops-ui-table-events",
+    "type": "ui-table",
+    "z": "ops-problem-events-tab",
+    "group": "ops-ui-group-table",
+    "name": "Problem events",
+    "label": "Проблемные события OMS3 + OMS4",
+    "order": 1,
+    "width": 12,
+    "height": 8,
+    "maxrows": 50,
+    "passthru": false,
+    "autocols": false,
+    "showSearch": false,
+    "deselect": true,
+    "selectionType": "click",
+    "columns": [
+      {
+        "key": "status",
+        "keyType": "key",
+        "title": "Статус",
+        "width": "130",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "action_display",
+        "keyType": "key",
+        "title": "Действие",
+        "width": "190",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "error_display",
+        "keyType": "key",
+        "title": "Ошибка",
+        "width": "240",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "shift_id",
+        "keyType": "key",
+        "title": "Shift ID",
+        "width": "180",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "event_type",
+        "keyType": "key",
+        "title": "Event type",
+        "width": "220",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "first_failed_at_display",
+        "keyType": "key",
+        "title": "Первое падение",
+        "width": "190",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "updated_at_display",
+        "keyType": "key",
+        "title": "Обновлено",
+        "width": "190",
+        "align": "start",
+        "type": "text"
+      },
+      {
+        "key": "service",
+        "keyType": "key",
+        "title": "Сервис",
+        "width": "80",
+        "align": "center",
+        "type": "text"
+      }
+    ],
+    "mobileBreakpoint": "sm",
+    "mobileBreakpointType": "defaults",
+    "action": "replace",
+    "className": "",
+    "x": 1640,
+    "y": 40,
+    "wires": [
+      [
+        "ops-fn-select"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-select",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Select event",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nif (msg.action !== 'row_click' || !msg.payload) return null;\nconst row = msg.payload;\nconst service = row._service || (row.service ? String(row.service).toLowerCase() : null);\nif (!row.id || !service) return null;\nclearPollTimer();\nflow.set('action_poll_started_at', null);\nflow.set('poll_state', { active: false, errors: 0, warning: false });\nflow.set('selected_id', row.id);\nflow.set('selected_service', service);\nflow.set('selected_event_full', null);\nflow.set('selected_not_found', false);\nflow.set('action_blocked', false);\nflow.set('action_in_progress', false);\nflow.set('detail_banner', null);\nflow.set('detail_action_server', null);\nconst request = detailRequest('select');\nif (!request) return null;\nlogSafe('problem-events card selected', { event_id: row.id, service: service });\nreturn [request, { payload: { detail_ui: true, loading: true } }];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1640,
+    "y": 120,
+    "wires": [
+      [
+        "ops-http-detail"
+      ],
+      [
+        "ops-fn-detail-ui"
+      ]
+    ]
+  },
+  {
+    "id": "ops-http-detail",
+    "type": "http request",
+    "z": "ops-problem-events-tab",
+    "name": "Get event",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": false,
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": true,
+    "headers": [],
+    "x": 1860,
+    "y": 120,
+    "wires": [
+      [
+        "ops-fn-detail-response"
+      ]
+    ]
+  },
+  {
+    "id": "ops-catch-detail",
+    "type": "catch",
+    "z": "ops-problem-events-tab",
+    "name": "Detail network errors",
+    "scope": [
+      "ops-http-detail"
+    ],
+    "uncaught": false,
+    "x": 1860,
+    "y": 180,
+    "wires": [
+      [
+        "ops-fn-detail-network"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-detail-network",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Record detail network error",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst origin = msg.detail_origin || 'select';\nconst selected = msg.selected || {};\nif (selected.id && selected.id !== flow.get('selected_id')) return null;\nif (msg.detail_seq && msg.detail_seq < (flow.get('detail_last_seq') || 0)) return null;\nif (msg.detail_seq) flow.set('detail_last_seq', msg.detail_seq);\nif (origin === 'poll') {\n  const poll = flow.get('poll_state') || {};\n  poll.errors = (poll.errors || 0) + 1;\n  flow.set('poll_state', poll);\n}\nflow.set('detail_banner', { kind: 'error', code: 'network_error', message: 'Нет связи с сервисом' });\nlogSafe('problem-events detail network error', { event_id: selected.id, service: selected.service, code: 'network_error' });\nreturn { payload: { detail_ui: true } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 2080,
+    "y": 180,
+    "wires": [
+      [
+        "ops-fn-detail-ui"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-detail-response",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Handle detail response",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst origin = msg.detail_origin || 'select';\nconst selected = msg.selected || {};\nconst selectedId = flow.get('selected_id');\nconst selectedService = flow.get('selected_service');\nif (!selectedId || !selectedService) return null;\nif (selected.id && selected.id !== selectedId) return null;\nif (msg.detail_seq && msg.detail_seq < (flow.get('detail_last_seq') || 0)) return null;\nif (msg.detail_seq) flow.set('detail_last_seq', msg.detail_seq);\nconst status = msg.statusCode || 0;\nconst body = msg.payload;\n\nfunction detailMessage(extra) {\n  return Object.assign({ payload: { detail_ui: true } }, extra || {});\n}\n\nif (status >= 200 && status < 300 && body && typeof body === 'object' && !Array.isArray(body)) {\n  body._service = selectedService;\n  flow.set('selected_event_full', body);\n  flow.set('selected_not_found', false);\n  flow.set('action_blocked', false);\n  if (origin === 'poll') {\n    const poll = flow.get('poll_state') || {};\n    poll.errors = 0;\n    if (body.manual_action_stalled || body.manual_action_status === 'finished' || body.manual_action_status === 'failed') {\n      stopPoll(false);\n    } else if (poll.active) {\n      const banner = flow.get('detail_banner');\n      if (banner && banner.code === 'network_error') flow.set('detail_banner', null);\n      flow.set('poll_state', poll);\n    }\n  } else {\n    const banner = flow.get('detail_banner');\n    if (banner && banner.code === 'network_error') flow.set('detail_banner', null);\n  }\n  const rows = updateStoredRow(body, selectedService);\n  logSafe('problem-events card loaded', {\n    event_id: body.id, service: selectedService, status: body.manual_action_status || body.status\n  });\n  return [detailMessage(), rows ? { payload: rows } : null];\n}\nif (status === 404) {\n  stopPoll(false);\n  flow.set('selected_event_full', null);\n  flow.set('selected_not_found', true);\n  const rows = removeStoredRow(selectedId, selectedService);\n  logSafe('problem-events card missing', { event_id: selectedId, service: selectedService, status: 404 });\n  return [detailMessage(), { payload: rows }];\n}\nif (status === 403) {\n  stopPoll(false);\n  flow.set('action_blocked', true);\n  flow.set('detail_banner', { kind: 'error', code: null, message: 'Нет роли operations' });\n  return [detailMessage(), null];\n}\nconst error = parseError(status, body);\nif (status === 503) {\n  flow.set('detail_banner', { kind: 'error', code: 'store_unavailable', message: 'Хранилище недоступно' });\n  logSafe('problem-events detail error', { event_id: selectedId, service: selectedService, code: 'store_unavailable' });\n  return [detailMessage(), null];\n}\nif (status >= 500) {\n  flow.set('detail_banner', { kind: 'error', code: error.code, message: 'Внутренняя ошибка сервиса' });\n  logSafe('problem-events detail error', { event_id: selectedId, service: selectedService, code: error.code || status });\n  return [detailMessage(), null];\n}\nif (origin === 'poll') {\n  const poll = flow.get('poll_state') || {};\n  poll.errors = (poll.errors || 0) + 1;\n  flow.set('poll_state', poll);\n  flow.set('detail_banner', { kind: 'error', code: 'network_error', message: 'Нет связи с сервисом' });\n} else {\n  flow.set('detail_banner', { kind: 'error', code: error.code, message: error.message });\n}\nlogSafe('problem-events detail error', { event_id: selectedId, service: selectedService, code: error.code || status });\nreturn [detailMessage(), null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 2080,
+    "y": 120,
+    "wires": [
+      [
+        "ops-fn-detail-ui"
+      ],
+      [
+        "ops-ui-table-events"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-detail-ui",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Build detail payload",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst event = flow.get('selected_event_full') || null;\nconst busy = !!flow.get('action_in_progress');\nconst blocked = !!flow.get('action_blocked');\nconst notFound = !!flow.get('selected_not_found');\nconst server = msg.action_server || flow.get('detail_action_server') || null;\nconst banner = msg.banner || flow.get('detail_banner') || null;\nconst poll = flow.get('poll_state') || { active: false, errors: 0, warning: false };\nconst actionStatus = event && event.manual_action_status;\nconst locked = event && (actionStatus === 'queued' || actionStatus === 'processing') && !event.manual_action_stalled;\nconst elapsed = poll.active && poll.started_at ? Math.max(0, Math.floor((NOW() - poll.started_at) / 1000)) : 0;\nconst statusText = actionStatus === 'queued' ? 'Обработка: в очереди' :\n  actionStatus === 'processing' ? 'Обработка: в работе' :\n  actionStatus === 'finished' ? 'Обработка завершена' :\n  actionStatus === 'failed' ? 'Обработка завершилась ошибкой' : '';\nreturn {\n  payload: {\n    event: event,\n    timezone: TZ,\n    loading: !!msg.loading,\n    not_found: notFound,\n    blocked: blocked,\n    action_enabled: !!event && !busy && !blocked && !notFound && !locked,\n    action_busy: busy,\n    banner: banner,\n    action_server: server,\n    poll: {\n      active: !!poll.active,\n      warning: !!poll.warning,\n      errors: poll.errors || 0,\n      elapsed: elapsed,\n      status_text: statusText\n    }\n  }\n};\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 2300,
+    "y": 140,
+    "wires": [
+      [
+        "ops-ui-template-detail"
+      ]
+    ]
+  },
+  {
+    "id": "ops-ui-template-detail",
+    "type": "ui-template",
+    "z": "ops-problem-events-tab",
+    "group": "ops-ui-group-detail",
+    "name": "Event detail",
+    "order": 1,
+    "width": 12,
+    "height": 18,
+    "head": "",
+    "format": "<template>\n  <div class=\"ops-detail\">\n    <v-alert v-if=\"banner\" :type=\"banner.kind === 'error' ? 'error' : (banner.kind === 'success' ? 'success' : 'warning')\"\n             variant=\"tonal\" density=\"compact\" class=\"mb-3\" closable @click:close=\"clearBanner\">\n      <span>{{ banner.message }}</span>\n      <code v-if=\"banner.code\" class=\"ml-2\">({{ banner.code }})</code>\n      <v-btn v-if=\"banner.code === 'network_error'\" size=\"x-small\" variant=\"flat\" color=\"primary\" class=\"ml-2\"\n             @click=\"sendCommand('reload_card')\">Повторить</v-btn>\n    </v-alert>\n\n    <div v-if=\"notFound\" class=\"pa-2\">\n      <v-alert type=\"warning\" variant=\"tonal\" density=\"compact\">Событие не найдено</v-alert>\n    </div>\n    <div v-else-if=\"!event\" class=\"text-medium-emphasis pa-4\">\n      <template v-if=\"loading\">Загрузка события...</template>\n      <template v-else-if=\"!banner\">Выберите событие в таблице.</template>\n    </div>\n    <div v-else>\n      <div class=\"d-flex align-center flex-wrap ga-2 mb-3\">\n        <span class=\"text-subtitle-1 font-weight-bold\">{{ event.event_type || '-' }}</span>\n        <v-chip :color=\"statusColor(event.status)\" size=\"small\" label>{{ event.status || '-' }}</v-chip>\n        <v-chip size=\"small\" variant=\"outlined\" label>{{ event._service || '-' }}</v-chip>\n        <span class=\"text-caption text-medium-emphasis\">{{ event.id }}</span>\n      </div>\n\n      <v-alert v-if=\"event.manual_action_stalled\" type=\"error\" variant=\"tonal\" density=\"compact\" class=\"mb-3\">\n        Действие не подтверждено воркером\n        <span v-if=\"event.last_manual_action_at\"> · {{ formatDate(event.last_manual_action_at) }}</span>\n      </v-alert>\n\n      <v-row dense>\n        <v-col cols=\"12\" md=\"6\">\n          <div class=\"text-caption text-medium-emphasis\">Ошибка</div>\n          <div class=\"text-body-2 mb-1\"><strong>{{ event.error_type || '-' }}</strong> / <code>{{ event.error_code || '-' }}</code></div>\n          <div class=\"text-body-2 mb-2\">{{ event.error_message || '-' }}</div>\n          <div class=\"text-caption text-medium-emphasis\">Попытки</div>\n          <div class=\"text-body-2 mb-2\">{{ event.attempt_count }} / {{ event.max_attempts }}</div>\n          <div class=\"text-caption text-medium-emphasis\">Первое падение</div>\n          <div class=\"text-body-2 mb-2\">{{ formatDate(event.first_failed_at) }}</div>\n          <div class=\"text-caption text-medium-emphasis\">Последнее падение</div>\n          <div class=\"text-body-2 mb-2\">{{ formatDate(event.last_failed_at) }}</div>\n          <div class=\"text-caption text-medium-emphasis\">Следующий retry</div>\n          <div class=\"text-body-2 mb-2\">{{ formatDate(event.next_retry_at) }}</div>\n        </v-col>\n        <v-col cols=\"12\" md=\"6\">\n          <div class=\"text-caption text-medium-emphasis\">Ручное действие</div>\n          <div class=\"text-body-2 mb-1\">{{ actionLabel(event.last_manual_action) || '-' }} · {{ author }}</div>\n          <div class=\"text-caption text-medium-emphasis\">Статус действия</div>\n          <div class=\"d-flex flex-wrap ga-2 mb-2\">\n            <v-chip v-if=\"event.manual_action_status\" size=\"small\" :color=\"actionStatusColor(event.manual_action_status)\" label>\n              {{ event.manual_action_status }}\n            </v-chip>\n            <span v-else>-</span>\n            <v-chip v-if=\"event.manual_action_result\" size=\"small\" variant=\"outlined\" label>{{ event.manual_action_result }}</v-chip>\n          </div>\n          <div class=\"text-caption text-medium-emphasis\">Взято воркером</div>\n          <div class=\"text-body-2 mb-2\">\n            {{ workerTaken ? formatDate(workerTaken) : '-' }}\n            <span v-if=\"event.processing_worker_id\"> · {{ event.processing_worker_id }}</span>\n          </div>\n          <div class=\"text-caption text-medium-emphasis\">Комментарий</div>\n          <div class=\"text-body-2 mb-2\">{{ event.last_manual_comment || '-' }}</div>\n          <div class=\"text-caption text-medium-emphasis\">Последнее действие</div>\n          <div class=\"text-body-2 mb-2\">{{ formatDate(event.last_manual_action_at) }}</div>\n        </v-col>\n      </v-row>\n\n      <div v-if=\"poll.active || poll.warning\" class=\"text-body-2 mb-2\">\n        <template v-if=\"poll.warning\">\n          <v-alert type=\"warning\" variant=\"tonal\" density=\"compact\">\n            Обработка не подтверждена, обновите карточку\n            <v-btn size=\"x-small\" class=\"ml-2\" @click=\"sendCommand('reload_card')\">Обновить</v-btn>\n          </v-alert>\n        </template>\n        <template v-else>\n          {{ poll.status_text || 'Обработка' }} · {{ poll.elapsed }} с\n          <span v-if=\"poll.errors\" class=\"text-error\"> · Нет связи с сервисом</span>\n        </template>\n      </div>\n\n      <div class=\"d-flex flex-wrap ga-2 mb-3\">\n        <v-btn size=\"small\" color=\"primary\" :disabled=\"!actionEnabled\" @click=\"ask('reprocess')\">Reprocess</v-btn>\n        <v-btn size=\"small\" color=\"secondary\" :disabled=\"!actionEnabled\" @click=\"ask('manual-review')\">Manual review</v-btn>\n        <v-btn size=\"small\" color=\"warning\" :disabled=\"!actionEnabled\" @click=\"ask('ignore')\">Ignore</v-btn>\n        <v-btn size=\"small\" color=\"error\" :disabled=\"!actionEnabled\" @click=\"ask('dlq')\">DLQ</v-btn>\n        <v-progress-circular v-if=\"actionBusy\" indeterminate size=\"20\" width=\"2\"></v-progress-circular>\n      </div>\n\n      <div v-if=\"panelVisible\">\n        <v-card variant=\"tonal\" class=\"mb-3\">\n          <v-card-text>\n            <div class=\"text-subtitle-2 mb-1\">{{ actionLabel(panelAction) }}</div>\n            <div class=\"text-caption text-medium-emphasis mb-2\">\n              {{ event.id }} · {{ event._service }}. Комментарий обязателен.\n            </div>\n            <v-textarea v-model=\"comment\" label=\"Комментарий\" rows=\"2\" auto-grow density=\"compact\"\n                        :error=\"!!panelErrorText\" :error-messages=\"panelErrorText || ''\" counter=\"1000\"\n                        @update:model-value=\"commentError = ''\"></v-textarea>\n            <div class=\"text-caption text-medium-emphasis\">{{ comment.length }} / 1000</div>\n            <div class=\"d-flex ga-2 mt-2\">\n              <v-btn color=\"primary\" size=\"small\" :disabled=\"actionBusy\" @click=\"confirmAction\">Подтвердить</v-btn>\n              <v-btn variant=\"text\" size=\"small\" @click=\"cancelAction\">Отмена</v-btn>\n            </div>\n          </v-card-text>\n        </v-card>\n      </div>\n\n      <div class=\"text-caption text-medium-emphasis mb-1\">История действий</div>\n      <div v-if=\"!history.length\" class=\"text-body-2 mb-3\">Действий не было</div>\n      <table v-else class=\"ops-history mb-3\">\n        <thead>\n          <tr>\n            <th>Запрошено</th><th>Действие</th><th>Автор</th><th>Статус</th>\n            <th>Результат</th><th>В работе</th><th>Завершено</th><th>Комментарий</th>\n          </tr>\n        </thead>\n        <tbody>\n          <tr v-for=\"(item, index) in history\" :key=\"index\">\n            <td>{{ formatDate(item.requested_at) }}</td>\n            <td>{{ actionLabel(item.action) }}</td>\n            <td>{{ item.actor_name || item.actor_id || '-' }}</td>\n            <td>{{ item.status || '-' }}</td>\n            <td>{{ item.result || '-' }}</td>\n            <td>{{ formatDate(item.processing_started_at) }}</td>\n            <td>{{ formatDate(item.finished_at) }}</td>\n            <td :title=\"item.comment || ''\">{{ truncate(item.comment) }}</td>\n          </tr>\n        </tbody>\n      </table>\n\n      <v-expansion-panels variant=\"accordion\" class=\"mb-2\">\n        <v-expansion-panel>\n          <v-expansion-panel-title class=\"text-body-2\">Payload</v-expansion-panel-title>\n          <v-expansion-panel-text>\n            <div v-if=\"payloadText === null\" class=\"text-body-2\">Payload отсутствует</div>\n            <template v-else-if=\"payloadTooLarge\">\n              <div class=\"text-body-2 mb-2\">Payload слишком большой: {{ payloadSize }} символов (лимит 262144).</div>\n              <v-btn size=\"small\" color=\"primary\" @click=\"downloadPayload\">Скачать JSON</v-btn>\n            </template>\n            <pre v-else class=\"ops-pre\">{{ payloadText }}</pre>\n          </v-expansion-panel-text>\n        </v-expansion-panel>\n        <v-expansion-panel>\n          <v-expansion-panel-title class=\"text-body-2\">Kafka metadata</v-expansion-panel-title>\n          <v-expansion-panel-text>\n            <pre class=\"ops-pre\">{{ kafkaMeta }}</pre>\n          </v-expansion-panel-text>\n        </v-expansion-panel>\n      </v-expansion-panels>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return {\n      pendingAction: null,\n      comment: '',\n      commentError: '',\n      panelError: '',\n      panelOpenedSeq: 0,\n      lastAttemptAction: null,\n      shownEventId: null,\n      bannerCleared: false\n    };\n  },\n  computed: {\n    data() { return this.msg?.payload || {}; },\n    event() { return this.data.event || null; },\n    eventId() { return this.event ? this.event.id : null; },\n    history() { return (this.event && this.event.manual_actions) || []; },\n    notFound() { return !!this.data.not_found; },\n    loading() { return !!this.data.loading; },\n    actionEnabled() { return !!this.data.action_enabled; },\n    actionBusy() { return !!this.data.action_busy; },\n    poll() { return this.data.poll || {}; },\n    banner() { return this.bannerCleared ? null : (this.data.banner || null); },\n    actionServer() { return this.data.action_server || null; },\n    workerTaken() { return this.event?.processing_started_at || this.history[0]?.processing_started_at || null; },\n    panelAction() {\n      if (this.pendingAction) return this.pendingAction;\n      const server = this.actionServer;\n      if (server && server.seq !== this.panelOpenedSeq && !server.close_panel) return this.lastAttemptAction;\n      return null;\n    },\n    panelVisible() { return !!this.panelAction; },\n    panelErrorText() {\n      const server = this.actionServer;\n      if (server && server.seq !== this.panelOpenedSeq && server.message) return server.message;\n      return this.commentError || this.panelError || '';\n    },\n    author() {\n      const first = this.history[0] || {};\n      return first.actor_name || first.actor_id || this.event?.last_manual_action_by || '-';\n    },\n    kafkaMeta() {\n      const event = this.event || {};\n      return JSON.stringify({\n        source_topic: event.source_topic,\n        source_partition: event.source_partition,\n        source_offset: event.source_offset,\n        kafka_key: event.kafka_key,\n        correlation_id: event.correlation_id,\n        producer: event.producer,\n        schema_version: event.schema_version\n      }, null, 2);\n    },\n    payloadText() {\n      const value = this.event ? this.event.payload : undefined;\n      if (value === undefined || value === null) return null;\n      if (typeof value === 'string') {\n        try {\n          const parsed = JSON.parse(value);\n          return JSON.stringify(parsed, null, 2);\n        } catch (error) {\n          return value;\n        }\n      }\n      try { return JSON.stringify(value, null, 2); } catch (error) { return String(value); }\n    },\n    payloadSize() { return this.payloadText ? this.payloadText.length : 0; },\n    payloadTooLarge() { return this.payloadSize > 262144; }\n  },\n  watch: {\n    eventId(value) {\n      if (value === this.shownEventId) return;\n      this.shownEventId = value;\n      this.pendingAction = null;\n      this.comment = '';\n      this.commentError = '';\n      this.panelError = '';\n    },\n    'msg.payload.banner'(value) { if (value) this.bannerCleared = false; }\n  },\n  methods: {\n    ask(action) {\n      this.pendingAction = action;\n      this.lastAttemptAction = action;\n      this.comment = '';\n      this.commentError = '';\n      this.panelError = '';\n      this.panelOpenedSeq = this.actionServer ? this.actionServer.seq : 0;\n    },\n    cancelAction() {\n      this.pendingAction = null;\n      this.lastAttemptAction = null;\n      this.comment = '';\n      this.commentError = '';\n      this.panelError = '';\n    },\n    confirmAction() {\n      const text = String(this.comment || '').trim();\n      this.comment = text;\n      if (!text) { this.commentError = 'Введите комментарий'; return; }\n      if (text.length > 1000) { this.commentError = 'Не больше 1000 символов'; return; }\n      if (!this.event || !this.pendingAction) return;\n      this.lastAttemptAction = this.pendingAction;\n      this.send({\n        payload: {\n          action: this.pendingAction,\n          event: { id: this.event.id, service: this.event._service },\n          comment: text\n        }\n      });\n      this.pendingAction = null;\n    },\n    sendCommand(command) { this.send({ payload: { command: command } }); },\n    clearBanner() { this.bannerCleared = true; },\n    actionLabel(value) {\n      return ({\n        reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review',\n        manual_review: 'Manual review', dlq: 'DLQ'\n      })[value] || '';\n    },\n    statusColor(status) {\n      return ({\n        pending: 'warning', manual_review: 'warning', retry_scheduled: 'info', retrying: 'info',\n        resolved: 'success', dlq: 'error', ignored: 'grey'\n      })[status] || 'default';\n    },\n    actionStatusColor(status) {\n      return ({ queued: 'info', processing: 'orange', finished: 'success', failed: 'error' })[status] || 'default';\n    },\n    formatDate(value) {\n      if (value === null || value === undefined || value === '') return '-';\n      const date = new Date(value);\n      if (isNaN(date.getTime())) return String(value);\n      return date.toLocaleString('ru-RU', {\n        timeZone: this.data.timezone || 'Europe/Moscow',\n        year: 'numeric', month: '2-digit', day: '2-digit',\n        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n      });\n    },\n    truncate(value) {\n      const text = String(value || '');\n      return text.length > 120 ? text.slice(0, 117) + '...' : text;\n    },\n    downloadPayload() {\n      const text = this.payloadText || '';\n      const blob = new Blob([text], { type: 'application/json' });\n      const url = URL.createObjectURL(blob);\n      const link = document.createElement('a');\n      link.href = url;\n      link.download = (this.event.event_id || 'payload') + '.json';\n      document.body.appendChild(link);\n      link.click();\n      document.body.removeChild(link);\n      setTimeout(() => URL.revokeObjectURL(url), 0);\n    }\n  }\n};\n</script>\n\n<style>\n.ops-pre {\n  white-space: pre-wrap;\n  word-break: break-word;\n  font-size: 12px;\n  line-height: 1.35;\n  max-height: 320px;\n  overflow: auto;\n  background: rgba(0, 0, 0, 0.04);\n  padding: 8px;\n  border-radius: 4px;\n}\n.ops-history { font-size: 12px; }\n.ops-history th { white-space: nowrap; }\n</style>\n",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 2520,
+    "y": 140,
+    "wires": [
+      [
+        "ops-fn-action-input"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-action-input",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Build action request",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nif (msg.payload && msg.payload.command === 'reload_card') {\n  clearPollTimer();\n  flow.set('poll_state', { active: false, errors: 0, warning: false });\n  flow.set('detail_banner', null);\n  const request = detailRequest('reload');\n  return [null, request || null];\n}\nconst input = msg.payload || {};\nconst action = input.action;\nconst event = input.event || {};\nconst comment = String(input.comment || '').trim();\nif (!action || !event.id || !event.service || !comment || comment.length > 1000) return null;\nif (flow.get('action_in_progress')) return null;\nif (event.id !== flow.get('selected_id')) return null;\nconst endpoints = { reprocess: 'reprocess', ignore: 'ignore', 'manual-review': 'manual-review', dlq: 'dlq' };\nconst endpoint = endpoints[action];\nif (!endpoint) return null;\nclearPollTimer();\nflow.set('action_poll_started_at', null);\nflow.set('poll_state', { active: false, errors: 0, warning: false });\nflow.set('action_in_progress', true);\nflow.set('detail_banner', null);\nflow.set('action_context', { action: action, event_id: event.id, service: event.service, comment_length: comment.length });\nmsg.url = BASE + '/' + event.service + '/admin/problem-events/' + encodeURIComponent(event.id) + '/' + endpoint;\nmsg.headers = Object.assign({}, headers, { 'Content-Type': 'application/json' });\nmsg.requestTimeout = 10000;\nmsg.payload = { comment: comment };\nmsg.actionInfo = { action: action, event_id: event.id, service: event.service };\nlogSafe('problem-events action requested', { event_id: event.id, service: event.service, action: action });\nreturn [msg, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 2740,
+    "y": 140,
+    "wires": [
+      [
+        "ops-http-action"
+      ],
+      [
+        "ops-http-detail"
+      ]
+    ]
+  },
+  {
+    "id": "ops-http-action",
+    "type": "http request",
+    "z": "ops-problem-events-tab",
+    "name": "Run action",
+    "method": "POST",
+    "ret": "obj",
+    "paytoqs": false,
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": true,
+    "headers": [],
+    "x": 2960,
+    "y": 100,
+    "wires": [
+      [
+        "ops-fn-action-response"
+      ]
+    ]
+  },
+  {
+    "id": "ops-catch-action",
+    "type": "catch",
+    "z": "ops-problem-events-tab",
+    "name": "Action network errors",
+    "scope": [
+      "ops-http-action"
+    ],
+    "uncaught": false,
+    "x": 2960,
+    "y": 160,
+    "wires": [
+      [
+        "ops-fn-action-network"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-action-network",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Record action network error",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst info = msg.actionInfo || {};\nflow.set('action_in_progress', false);\nflow.set('detail_banner', { kind: 'error', code: 'network_error', message: 'Нет связи с сервисом' });\nconst seq = (flow.get('action_server_seq') || 0) + 1;\nflow.set('action_server_seq', seq);\nconst serverValue = { seq: seq, ok: false, message: 'Нет связи с сервисом', code: 'network_error', close_panel: false };\nflow.set('detail_action_server', serverValue);\nlogSafe('problem-events action network error', { event_id: info.event_id, service: info.service, action: info.action, code: 'network_error' });\nreturn {\n  payload: {\n    detail_ui: true,\n    action_server: serverValue\n  }\n};\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 3180,
+    "y": 160,
+    "wires": [
+      [
+        "ops-fn-detail-ui"
+      ]
+    ]
+  },
+  {
+    "id": "ops-fn-action-response",
+    "type": "function",
+    "z": "ops-problem-events-tab",
+    "name": "Handle action response",
+    "func": "\nconst NOW = () => Date.now();\nconst BASE = env.get('OMS_BASE_URL') || 'http://172.18.0.2:30080';\nconst HOST = env.get('OMS_INGRESS_HOST') || 'oms.local';\nconst TZ = env.get('OPS_TIMEZONE') || 'Europe/Moscow';\nconst FAST = Number(env.get('OPS_POLL_FAST_MS') || 2000);\nconst SLOW = Number(env.get('OPS_POLL_SLOW_MS') || 10000);\nconst FAST_WINDOW = Number(env.get('OPS_POLL_FAST_WINDOW_MS') || 60000);\nconst POLL_TIMEOUT = Number(env.get('OPS_POLL_TIMEOUT_MS') || 360000);\nconst FETCH_LIMIT = 50;\nconst MAX_ROWS = 10000;\nconst headers = {\n  Host: HOST,\n  'X-Operational-Role': 'operations',\n  Accept: 'application/json'\n};\nfunction clone(value) { return JSON.parse(JSON.stringify(value)); }\nfunction freshState(number) {\n  return {\n    number: number || 1,\n    rows: [],\n    buffers: { oms3: [], oms4: [] },\n    cursors: { oms3: null, oms4: null },\n    exhausted: { oms3: false, oms4: false },\n    pending: { oms3: false, oms4: false },\n    errors: { oms3: null, oms4: null },\n    incomplete: false,\n    banner: null,\n    retry_mode: null\n  };\n}\nfunction snapshot(state) {\n  return {\n    number: state.number,\n    rows: clone(state.rows),\n    buffers: clone(state.buffers),\n    cursors: clone(state.cursors),\n    exhausted: clone(state.exhausted),\n    pending: clone(state.pending || { oms3: false, oms4: false }),\n    errors: clone(state.errors),\n    incomplete: state.incomplete,\n    banner: state.banner ? clone(state.banner) : null,\n    retry_mode: state.retry_mode || null\n  };\n}\nfunction parseError(status, body) {\n  const detail = body && body.detail;\n  if (Array.isArray(detail)) {\n    return {\n      code: null,\n      message: detail.map((item) => item.msg || item.message || String(item)).join('; ')\n    };\n  }\n  if (detail && typeof detail === 'object') {\n    return { code: detail.code || null, message: detail.message || detail.code || ('HTTP ' + status) };\n  }\n  if (typeof detail === 'string') return { code: null, message: detail };\n  return { code: null, message: 'HTTP ' + status };\n}\nfunction errorBanner(errors) {\n  const parts = [];\n  let code = null;\n  for (const service of ['oms3', 'oms4']) {\n    const error = errors && errors[service];\n    if (!error) continue;\n    parts.push(service.toUpperCase() + ': ' + error.message);\n    code = code || error.code;\n  }\n  return parts.length ? { kind: 'error', code: code, message: parts.join('; '), services: parts.length } : null;\n}\nfunction fmtDate(value) {\n  if (value === null || value === undefined || value === '') return '-';\n  const date = new Date(value);\n  if (isNaN(date.getTime())) return String(value);\n  return date.toLocaleString('ru-RU', {\n    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',\n    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false\n  });\n}\nfunction actionLabel(value) {\n  return ({ reprocess: 'Reprocess', ignore: 'Ignore', 'manual-review': 'Manual review', manual_review: 'Manual review', dlq: 'DLQ' })[value] || '';\n}\nfunction actionDisplay(row) {\n  const label = actionLabel(row.last_manual_action);\n  if (row.manual_action_stalled) return (label || 'Действие') + ' · зависло';\n  if (!row.manual_action_status) return '-';\n  const suffix = ({\n    queued: 'в очереди', processing: 'в работе', finished: 'завершено', failed: 'ошибка'\n  })[row.manual_action_status] || row.manual_action_status;\n  return label ? label + ' · ' + suffix : suffix;\n}\nfunction normalizeRow(row, service) {\n  const copy = Object.assign({}, row);\n  copy._service = service || copy._service;\n  copy._key = copy._service + ':' + copy.id;\n  copy.service = copy.consumer_service || String(copy._service || '').toUpperCase();\n  copy.status = copy.status || '-';\n  copy.shift_id = copy.shift_id || '-';\n  copy.event_type = copy.event_type || '-';\n  copy.error_display = [copy.error_type, copy.error_code].filter(Boolean).join(' / ') || '-';\n  copy.action_display = actionDisplay(copy);\n  copy.first_failed_at_display = fmtDate(copy.first_failed_at);\n  copy.updated_at_display = fmtDate(copy.updated_at);\n  return copy;\n}\nfunction dedupe(rows) {\n  const seen = new Set();\n  const out = [];\n  for (const row of rows) {\n    if (!row || !row.id) continue;\n    const key = (row._service || '') + ':' + row.id;\n    if (seen.has(key)) continue;\n    seen.add(key);\n    out.push(normalizeRow(row, row._service));\n  }\n  return out;\n}\nfunction isNewer(a, b) {\n  const ta = Date.parse(a.first_failed_at) || 0;\n  const tb = Date.parse(b.first_failed_at) || 0;\n  if (ta !== tb) return ta > tb;\n  return String(a.id) > String(b.id);\n}\nfunction clearPollTimer() {\n  const timer = flow.get('action_poll_timer');\n  if (timer) { clearTimeout(timer); flow.set('action_poll_timer', null); }\n}\nfunction stopPoll(warning) {\n  clearPollTimer();\n  flow.set('action_poll_timer', null);\n  const state = flow.get('poll_state') || {};\n  state.active = false;\n  if (warning) state.warning = true;\n  flow.set('poll_state', state);\n}\nfunction detailRequest(origin) {\n  const id = flow.get('selected_id');\n  const service = flow.get('selected_service');\n  if (!id || !service) return null;\n  const seq = (flow.get('detail_seq') || 0) + 1;\n  flow.set('detail_seq', seq);\n  return {\n    url: BASE + '/' + service + '/admin/problem-events/' + encodeURIComponent(id),\n    headers: Object.assign({}, headers),\n    requestTimeout: 10000,\n    detail_origin: origin,\n    detail_seq: seq,\n    selected: { id: id, service: service }\n  };\n}\nfunction updateStoredRow(summary, service) {\n  const state = flow.get('page_state');\n  if (!state) return null;\n  const key = service + ':' + summary.id;\n  const merge = (list) => list.map((row) => row._key === key ? normalizeRow(Object.assign({}, row, summary), service) : row);\n  state.rows = merge(state.rows || []);\n  state.buffers.oms3 = merge(state.buffers.oms3 || []);\n  state.buffers.oms4 = merge(state.buffers.oms4 || []);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction removeStoredRow(id, service) {\n  const state = flow.get('page_state');\n  if (!state) return [];\n  const key = service + ':' + id;\n  state.rows = (state.rows || []).filter((row) => row._key !== key);\n  state.buffers.oms3 = (state.buffers.oms3 || []).filter((row) => row._key !== key);\n  state.buffers.oms4 = (state.buffers.oms4 || []).filter((row) => row._key !== key);\n  flow.set('page_state', state);\n  return state.rows;\n}\nfunction logSafe(message, fields) {\n  const parts = [];\n  for (const key of ['event_id', 'service', 'action', 'status', 'code', 'page']) {\n    if (fields[key] !== undefined && fields[key] !== null) parts.push(key + '=' + fields[key]);\n  }\n  node.log(message + (parts.length ? ' ' + parts.join(' ') : ''));\n}\n\nconst info = msg.actionInfo || {};\nconst status = msg.statusCode || 0;\nconst body = msg.payload;\nconst selectedId = flow.get('selected_id');\nconst selectedService = flow.get('selected_service');\n\nfunction server(ok, message, code, close) {\n  const seq = (flow.get('action_server_seq') || 0) + 1;\n  flow.set('action_server_seq', seq);\n  const value = { seq: seq, ok: ok, message: message || '', code: code || null, close_panel: !!close };\n  flow.set('detail_action_server', value);\n  return value;\n}\nfunction detailMessage(extra) {\n  return Object.assign({ payload: { detail_ui: true } }, extra || {});\n}\nfunction schedulePoll() {\n  const started = NOW();\n  flow.set('action_poll_started_at', started);\n  flow.set('poll_state', { active: true, errors: 0, warning: false, started_at: started });\n  flow.set('poll_last_request', 0);\n  flow.set('action_poll_timer', 'inject');\n}\n\nflow.set('action_in_progress', false);\nif (info.event_id && selectedId && info.event_id !== selectedId) return null;\n\nif (status >= 200 && status < 300) {\n  const summary = body && typeof body === 'object' ? body : {};\n  const old = flow.get('selected_event_full') || {};\n  const merged = Object.assign({}, old, summary, {\n    _service: info.service,\n    payload: old.payload,\n    manual_actions: old.manual_actions\n  });\n  flow.set('selected_event_full', merged);\n  const key = info.service + ':' + merged.id;\n  updateStoredRow(merged, info.service);\n  const messages = {\n    reprocess: 'Reprocess поставлен в очередь. Статус обновится автоматически.',\n    ignore: 'Событие переведено в ignored.',\n    'manual-review': 'Событие переведено в manual_review.',\n    dlq: 'Событие переведено в dlq.'\n  };\n  const message = messages[info.action] || 'Готово.';\n  flow.set('detail_banner', { kind: 'success', code: null, message: message });\n  if (info.action === 'reprocess') schedulePoll();\n  const rows = flow.get('page_state') ? flow.get('page_state').rows : null;\n  logSafe('problem-events action accepted', {\n    event_id: info.event_id, service: info.service, action: info.action, status: 'accepted'\n  });\n  return [\n    detailMessage({ action_server: server(true, message, null, true) }),\n    Object.assign(detailRequest('action') || {}, { _row_update: rows })\n  ];\n}\nconst error = parseError(status, body);\nif (status === 409) {\n  flow.set('detail_banner', { kind: 'error', code: error.code, message: error.message });\n  logSafe('problem-events action conflict', { event_id: info.event_id, service: info.service, action: info.action, code: error.code });\n  return [\n    detailMessage({ action_server: server(false, error.message, error.code, true) }),\n    detailRequest('action')\n  ];\n}\nif (status === 422) {\n  return [detailMessage({ action_server: server(false, error.message, error.code, false) }), null];\n}\nif (status === 503) {\n  flow.set('detail_banner', { kind: 'error', code: error.code || 'store_unavailable', message: 'Хранилище недоступно' });\n  return [detailMessage({ action_server: server(false, error.message, error.code || 'store_unavailable', false) }), null];\n}\nif (status === 403) {\n  stopPoll(false);\n  flow.set('action_blocked', true);\n  flow.set('detail_banner', { kind: 'error', code: error.code, message: 'Нет роли operations' });\n  return [detailMessage({ action_server: server(false, 'Нет роли operations', error.code, true) }), null];\n}\nif (status === 404) {\n  stopPoll(false);\n  flow.set('selected_event_full', null);\n  flow.set('selected_not_found', true);\n  removeStoredRow(info.event_id, info.service);\n  return [detailMessage({ action_server: server(false, 'Событие не найдено', error.code, true) }), null];\n}\nflow.set('detail_banner', { kind: 'error', code: error.code, message: 'Внутренняя ошибка сервиса' });\nreturn [detailMessage({ action_server: server(false, error.message, error.code, false) }), null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 3180,
+    "y": 100,
+    "wires": [
+      [
+        "ops-fn-detail-ui"
+      ],
+      [
+        "ops-http-detail"
+      ]
+    ]
+  }
+]
