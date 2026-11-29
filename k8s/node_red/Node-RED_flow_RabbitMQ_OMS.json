@@ -1,0 +1,281 @@
+[
+    {
+        "id": "flow-tab-rabbitmq-fresh",
+        "type": "tab",
+        "label": "RabbitMQ OMS",
+        "disabled": false,
+        "info": "Наблюдательные очереди для Node-RED\n\nNode-RED читает отдельные очереди, привязанные к тем же exchange:\n- oms4.email.send.node-red → oms.commands, ключ email.send\n- problem-events.reprocess.node-red → problem-events.reprocess.exchange, ключ problem-events.reprocess\n- problem-events.reprocess.manual.node-red → problem-events.reprocess.exchange, ключ problem-events.reprocess.manual\n\nОчереди и привязки создаются автоматически при deploy (assertQueue + bindQueue).\nРабочие очереди oms4.email.send, problem-events.reprocess и problem-events.reprocess.manual остаются только у воркеров OMS, поэтому сообщения больше не распределяются между Node-RED и воркерами.\n\nТестовые inject-узлы публикуют сообщения в те же exchange, поэтому их получают и воркеры, и Node-RED.\nКонтракты:\n- email: {\"commandId\":\"<uuid>\",\"payload\":{\"to\":\"...\",\"subject\":\"...\",\"body\":\"...\"}}\n- reprocess: {\"problem_event_id\":\"<uuid существующего события>\"}"
+    },
+    {
+        "id": "in-email-send-f",
+        "type": "amqp-in",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Read: oms4.email.send.node-red",
+        "broker": "RabbitMQ_OMS_Fresh",
+        "prefetch": 0,
+        "noAck": false,
+        "exchangeName": "oms.commands",
+        "exchangeType": "direct",
+        "exchangeRoutingKey": "email.send",
+        "exchangeDurable": true,
+        "queueName": "oms4.email.send.node-red",
+        "queueExclusive": false,
+        "queueDurable": true,
+        "queueAutoDelete": false,
+        "headers": "",
+        "x": 420,
+        "y": 120,
+        "wires": [
+            [
+                "debug-email-send-f"
+            ]
+        ]
+    },
+    {
+        "id": "debug-email-send-f",
+        "type": "debug",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Log: email.send",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 680,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "in-email-dlq-f",
+        "type": "amqp-in",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Read: oms4.email.send.dlq",
+        "broker": "RabbitMQ_OMS_Fresh",
+        "prefetch": 0,
+        "noAck": false,
+        "exchangeName": "oms.commands.dlx",
+        "exchangeType": "direct",
+        "exchangeRoutingKey": "email.send.dlq",
+        "exchangeDurable": true,
+        "queueName": "oms4.email.send.dlq",
+        "queueExclusive": false,
+        "queueDurable": true,
+        "queueAutoDelete": false,
+        "headers": "",
+        "x": 440,
+        "y": 180,
+        "wires": [
+            [
+                "debug-email-dlq-f"
+            ]
+        ]
+    },
+    {
+        "id": "debug-email-dlq-f",
+        "type": "debug",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Log: email.dlq",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 680,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "in-events-reprocess-f",
+        "type": "amqp-in",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Read: problem-events.reprocess.node-red",
+        "broker": "RabbitMQ_OMS_Fresh",
+        "prefetch": 0,
+        "noAck": false,
+        "exchangeName": "problem-events.reprocess.exchange",
+        "exchangeType": "direct",
+        "exchangeRoutingKey": "problem-events.reprocess",
+        "exchangeDurable": true,
+        "queueName": "problem-events.reprocess.node-red",
+        "queueExclusive": false,
+        "queueDurable": true,
+        "queueAutoDelete": false,
+        "headers": "",
+        "x": 450,
+        "y": 240,
+        "wires": [
+            [
+                "debug-events-reprocess-f"
+            ]
+        ]
+    },
+    {
+        "id": "debug-events-reprocess-f",
+        "type": "debug",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Log: problem-events",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 700,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "in-events-manual-f",
+        "type": "amqp-in",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Read: problem-events.reprocess.manual.node-red",
+        "broker": "RabbitMQ_OMS_Fresh",
+        "prefetch": 0,
+        "noAck": false,
+        "exchangeName": "problem-events.reprocess.exchange",
+        "exchangeType": "direct",
+        "exchangeRoutingKey": "problem-events.reprocess.manual",
+        "exchangeDurable": true,
+        "queueName": "problem-events.reprocess.manual.node-red",
+        "queueExclusive": false,
+        "queueDurable": true,
+        "queueAutoDelete": false,
+        "headers": "",
+        "x": 480,
+        "y": 300,
+        "wires": [
+            [
+                "debug-events-manual-f"
+            ]
+        ]
+    },
+    {
+        "id": "debug-events-manual-f",
+        "type": "debug",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Log: manual-events",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 750,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "inject-commands-f",
+        "type": "inject",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Test Send Email",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"commandId\":\"8f14e45f-ceea-467a-9c1e-2d0b1a6f3c11\",\"payload\":{\"to\":\"qa@oms.local\",\"subject\":\"Node-RED test email\",\"body\":\"Hello from Node-RED Test Send Email\"}}",
+        "payloadType": "json",
+        "x": 160,
+        "y": 400,
+        "wires": [
+            [
+                "out-commands-f"
+            ]
+        ]
+    },
+    {
+        "id": "out-commands-f",
+        "type": "amqp-out",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Exchange: oms.commands",
+        "broker": "RabbitMQ_OMS_Fresh",
+        "exchangeName": "oms.commands",
+        "exchangeType": "direct",
+        "exchangeRoutingKey": "email.send",
+        "exchangeRoutingKeyType": "str",
+        "exchangeDurable": true,
+        "amqpProperties": "{}",
+        "rpcTimeoutMilliseconds": "",
+        "outputs": 0,
+        "x": 440,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "inject-reprocess-f",
+        "type": "inject",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Test Reprocess Event",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"problem_event_id\":\"6f1c2f7a-9d1e-4c2b-8a55-2f0f7c1e9b10\"}",
+        "payloadType": "json",
+        "x": 180,
+        "y": 460,
+        "wires": [
+            [
+                "out-reprocess-f"
+            ]
+        ]
+    },
+    {
+        "id": "out-reprocess-f",
+        "type": "amqp-out",
+        "z": "flow-tab-rabbitmq-fresh",
+        "name": "Exchange: problem-events.reprocess.exchange",
+        "broker": "RabbitMQ_OMS_Fresh",
+        "exchangeName": "problem-events.reprocess.exchange",
+        "exchangeType": "direct",
+        "exchangeRoutingKey": "problem-events.reprocess",
+        "exchangeRoutingKeyType": "str",
+        "exchangeDurable": true,
+        "amqpProperties": "{}",
+        "rpcTimeoutMilliseconds": "",
+        "outputs": 0,
+        "x": 510,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "RabbitMQ_OMS_Fresh",
+        "type": "amqp-broker",
+        "name": "RabbitMQ OMS Broker",
+        "host": "172.21.0.2",
+        "port": "32124",
+        "vhost": "/",
+        "tls": false,
+        "credsFromSettings": false
+    },
+    {
+        "id": "23de67e7d1de143f",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "@meowwolf/node-red-contrib-amqp": "2.4.2"
+        }
+    }
+]
