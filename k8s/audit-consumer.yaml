@@ -1,0 +1,303 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: audit-consumer-config
+  namespace: oms
+data:
+  KAFKA_BOOTSTRAP_SERVERS: kafka.oms.svc.cluster.local:9092
+  AUDIT_TOPIC: oms.audit.v1
+  AUDIT_DLQ_TOPIC: oms.audit.v1.dlq
+  CONSUMER_GROUP: platform.oms-audit
+  OPENSEARCH_URL: http://opensearch.oms.svc.cluster.local:9200
+  OPENSEARCH_INDEX_PREFIX: oms-audit
+  OPENSEARCH_TIMEOUT_SECONDS: "10"
+  OPENSEARCH_MAX_RETRIES: "5"
+  OPENSEARCH_RETRY_BACKOFF_SECONDS: 1,2,4,8,16
+  BATCH_SIZE: "500"
+  BATCH_TIMEOUT_SECONDS: "1"
+  KAFKA_RETRY_BACKOFF_SECONDS: "1,2,4,8,16,30"
+  METRICS_PORT: "8080"
+  SCHEMA_PATH: /app/schema/audit_event.schema.json
+  LOG_LEVEL: INFO
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: audit-consumer-opensearch
+  namespace: oms
+type: Opaque
+stringData:
+  OPENSEARCH_USERNAME: ""
+  OPENSEARCH_PASSWORD: ""
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-consumer
+  namespace: oms
+  labels:
+    app: audit-consumer
+    component: audit-consumer
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: audit-consumer
+  template:
+    metadata:
+      labels:
+        app: audit-consumer
+        component: audit-consumer
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: kafka-topics-init
+          image: oms-audit-consumer:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "init_topics"]
+          env:
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: audit-consumer-config
+                  key: KAFKA_BOOTSTRAP_SERVERS
+            - name: KAFKA_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TOPIC_MIN_INSYNC_REPLICAS
+              value: "1"
+            - name: KAFKA_TOPICS
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-topics-init
+                  key: KAFKA_TOPICS
+            - name: LOG_LEVEL
+              value: INFO
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: consumer
+          image: oms-audit-consumer:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: audit-consumer-config
+            - secretRef:
+                name: audit-consumer-opensearch
+                optional: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-consumer
+  namespace: oms
+  labels:
+    app: audit-consumer
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: /metrics
+spec:
+  selector:
+    app: audit-consumer
+  ports:
+    - name: metrics
+      port: 8080
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-audit-lag-exporter
+  namespace: oms
+  labels:
+    app: kafka-audit-lag-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka-audit-lag-exporter
+  template:
+    metadata:
+      labels:
+        app: kafka-audit-lag-exporter
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9308"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: exporter
+          image: danielqsj/kafka-exporter:v1.8.0
+          args:
+            - --kafka.server=kafka.oms.svc.cluster.local:9092
+            - --group.filter=^platform\.oms-audit$
+          ports:
+            - name: metrics
+              containerPort: 9308
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-audit-lag-exporter
+  namespace: oms
+  labels:
+    app: kafka-audit-lag-exporter
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9308"
+    prometheus.io/path: /metrics
+spec:
+  selector:
+    app: kafka-audit-lag-exporter
+  ports:
+    - name: metrics
+      port: 9308
+      targetPort: metrics
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: audit-consumer
+  namespace: oms
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: audit-consumer
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: audit-consumer
+  namespace: oms
+spec:
+  podSelector:
+    matchLabels:
+      app: audit-consumer
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: oms
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: oms
+          podSelector:
+            matchLabels:
+              app: kafka
+      ports:
+        - protocol: TCP
+          port: 9092
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: oms
+          podSelector:
+            matchLabels:
+              app: opensearch
+      ports:
+        - protocol: TCP
+          port: 9200

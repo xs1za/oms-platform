@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oms.local/contracts/audit_event.schema.json",
+  "title": "OMS audit event",
+  "description": "Audit event version 1 written to audit_outbox by OMS3 and OMS4 and published to Kafka oms.audit.v1. Unknown fields are allowed. Comment text and problem event payload are never included.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "audit_id",
+    "schema_version",
+    "event_type",
+    "service",
+    "problem_event_id",
+    "correlation_id",
+    "trace_id",
+    "action_id",
+    "action",
+    "action_status",
+    "actor_id",
+    "actor_name",
+    "from_status",
+    "to_status",
+    "result",
+    "processing_generation",
+    "occurred_at"
+  ],
+  "properties": {
+    "audit_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique audit event identifier used as the OpenSearch _id by the audit consumer."
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "event_type": {
+      "type": "string",
+      "enum": ["problem_event_action", "problem_event_worker_event"]
+    },
+    "service": {
+      "type": "string",
+      "enum": ["OMS3", "OMS4"]
+    },
+    "problem_event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlation_id": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "Copied from problem_events.correlation_id; null when the source Kafka event had no correlation_id."
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "W3C trace-id from traceparent or a generated 32 hex character value."
+    },
+    "action_id": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "problem_event_actions.id. Null for worker events that have no action row."
+    },
+    "action": {
+      "type": ["string", "null"],
+      "enum": ["reprocess", "ignore", "manual_review", "dlq", null]
+    },
+    "action_status": {
+      "type": "string",
+      "enum": ["queued", "processing", "finished", "failed"]
+    },
+    "actor_id": {
+      "type": ["string", "null"],
+      "maxLength": 120
+    },
+    "actor_name": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "from_status": {
+      "type": ["string", "null"],
+      "enum": ["pending", "retry_scheduled", "retrying", "resolved", "dlq", "ignored", "manual_review", null]
+    },
+    "to_status": {
+      "type": ["string", "null"],
+      "enum": ["pending", "retry_scheduled", "retrying", "resolved", "dlq", "ignored", "manual_review", null]
+    },
+    "result": {
+      "type": ["string", "null"],
+      "maxLength": 80,
+      "description": "applied, resolved, worker_error, worker_lost, skipped_terminal, skipped_stale_generation, queue_unavailable, superseded, earlier_shift_event_unresolved or an error_code."
+    },
+    "processing_generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

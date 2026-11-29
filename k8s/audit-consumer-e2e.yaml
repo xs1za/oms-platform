@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: audit-consumer-e2e
+  namespace: oms
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: audit-consumer-e2e
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: e2e
+          image: oms-audit-consumer:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "tests/integration_test.py"]
+          envFrom:
+            - configMapRef:
+                name: audit-consumer-config
+          env:
+            - name: AUDIT_PIPELINE_WAIT_SECONDS
+              value: "60"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
