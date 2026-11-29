@@ -18,10 +18,6 @@ rules:
       - pods
       - namespaces
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["networking.k8s.io"]
-    resources:
-      - ingresses
-    verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources:
       - daemonsets
@@ -60,6 +56,9 @@ data:
     global:
       scrape_interval: 15s
       evaluation_interval: 15s
+
+    rule_files:
+      - /etc/prometheus/rules/*.yml
 
     scrape_configs:
       - job_name: prometheus
@@ -189,6 +188,81 @@ data:
             action: replace
             target_label: kubernetes_pod
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: oms
+data:
+  audit-pipeline.yml: |
+    groups:
+      - name: oms-audit-pipeline
+        rules:
+          - alert: OmsAuditConsumerMetricsMissing
+            expr: absent(audit_consumer_ready)
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Audit consumer metrics are missing
+              description: Prometheus has not scraped audit_consumer_ready for 5 minutes.
+          - alert: OmsAuditConsumerNotReady
+            expr: audit_consumer_ready == 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Audit consumer is not ready
+              description: The consumer has not been assigned partitions or has stopped after a fatal batch.
+          - alert: OmsAuditConsumerLagHigh
+            expr: (max by (partition) (kafka_consumergroup_lag{consumergroup="platform.oms-audit"}) or max by (partition) (audit_consumer_lag)) > 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Audit consumer lag is growing
+              description: At least one partition has been behind for more than 5 minutes.
+          - alert: OmsAuditDlqGrowing
+            expr: increase(audit_consumer_dlq_total[5m]) > 0
+            for: 1m
+            labels:
+              severity: warning
+            annotations:
+              summary: Audit DLQ is growing
+              description: At least one message was rejected by schema validation in the last 5 minutes.
+          - alert: OmsAuditOpenSearchFailures
+            expr: increase(audit_consumer_opensearch_failures_total[5m]) > 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: Audit consumer cannot index into OpenSearch
+              description: The consumer exhausted OpenSearch retries; offsets are not committed.
+          - alert: OmsAuditOpenSearchClusterRed
+            expr: elasticsearch_cluster_health_status{color="red"} == 1
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: OpenSearch cluster status is red
+              description: At least one primary shard is unavailable.
+          - alert: OmsAuditOpenSearchDiskHigh
+            expr: max by (name) (100 * (1 - elasticsearch_filesystem_data_free_bytes / elasticsearch_filesystem_data_size_bytes)) > 80
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: OpenSearch disk usage is above 80 percent
+              description: Free disk space on an OpenSearch node is below 20 percent.
+          - alert: OmsAuditOpenSearchHeapHigh
+            expr: 100 * elasticsearch_jvm_memory_used_bytes{area="heap"} / elasticsearch_jvm_memory_max_bytes{area="heap"} > 85
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: OpenSearch JVM heap usage is above 85 percent
+              description: The OpenSearch JVM is under memory pressure.
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -233,12 +307,17 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /etc/prometheus
+            - name: rules
+              mountPath: /etc/prometheus/rules
             - name: data
               mountPath: /prometheus
       volumes:
         - name: config
           configMap:
             name: prometheus-config
+        - name: rules
+          configMap:
+            name: prometheus-rules
         - name: data
           emptyDir: {}
 ---
@@ -264,7 +343,7 @@ spec:
         - name: kube-state-metrics
           image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0
           args:
-            - --resources=pods,nodes,namespaces,deployments,replicasets,statefulsets,daemonsets,services,endpoints,jobs,cronjobs,ingresses
+            - --resources=pods,nodes,namespaces,deployments,replicasets,statefulsets,daemonsets,services,endpoints,jobs,cronjobs
           ports:
             - name: http
               containerPort: 8080

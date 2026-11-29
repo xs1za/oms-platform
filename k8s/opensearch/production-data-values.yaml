@@ -1,0 +1,55 @@
+# Data node group for the official opensearch Helm chart.
+# Install as a separate release and point it at the master service above:
+#   helm install opensearch-data opensearch/opensearch \
+#     -f platform/k8s/opensearch/production-data-values.yaml
+clusterName: oms-audit
+nodeGroup: data
+masterService: oms-audit-master
+roles:
+  - data
+  - ingest
+replicas: 3
+
+image: opensearchproject/opensearch
+imageTag: "2.19.0"
+
+opensearchJavaOpts: "-Xms8g -Xmx8g"
+
+resources:
+  requests:
+    cpu: "4"
+    memory: 16Gi
+  limits:
+    cpu: "4"
+    memory: 16Gi
+
+persistence:
+  enabled: true
+  storageClass: standard
+  size: 200Gi
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+securityConfig:
+  enabled: true
+  tls:
+    transport:
+      secretName: opensearch-transport-tls
+    http:
+      secretName: opensearch-http-tls
+  config:
+    securityConfigSecretName: opensearch-security-config
+
+extraEnvs:
+  - name: OPENSEARCH_INITIAL_ADMIN_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: opensearch-admin
+        key: password
+
+service:
+  type: ClusterIP
+  httpPort: 9200
+  transportPort: 9300

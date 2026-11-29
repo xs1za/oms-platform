@@ -1,0 +1,220 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch
+  namespace: oms
+  labels:
+    app: opensearch
+spec:
+  selector:
+    app: opensearch
+  ports:
+    - name: http
+      port: 9200
+      targetPort: http
+    - name: performance
+      port: 9600
+      targetPort: performance
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opensearch
+  namespace: oms
+  labels:
+    app: opensearch
+spec:
+  serviceName: opensearch
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opensearch
+  template:
+    metadata:
+      labels:
+        app: opensearch
+    spec:
+      securityContext:
+        fsGroup: 1000
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:2.19.0
+          ports:
+            - name: http
+              containerPort: 9200
+            - name: performance
+              containerPort: 9600
+          env:
+            - name: cluster.name
+              value: oms-audit
+            - name: node.name
+              value: opensearch-0
+            - name: discovery.type
+              value: single-node
+            - name: bootstrap.memory_lock
+              value: "false"
+            - name: DISABLE_SECURITY_PLUGIN
+              value: "true"
+            - name: OPENSEARCH_JAVA_OPTS
+              value: -Xms2g -Xmx2g
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          readinessProbe:
+            httpGet:
+              path: /_cluster/health?wait_for_status=yellow&timeout=5s
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /_cluster/health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 6
+          startupProbe:
+            httpGet:
+              path: /_cluster/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/opensearch/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard
+        resources:
+          requests:
+            storage: 50Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: opensearch
+  namespace: oms
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: opensearch
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opensearch
+  namespace: oms
+spec:
+  podSelector:
+    matchLabels:
+      app: opensearch
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: audit-consumer
+        - podSelector:
+            matchLabels:
+              app: opensearch-dashboards
+        - podSelector:
+            matchLabels:
+              app: opensearch-exporter
+        - podSelector:
+            matchLabels:
+              app: opensearch-init
+        - podSelector:
+            matchLabels:
+              app: audit-consumer-e2e
+      ports:
+        - protocol: TCP
+          port: 9200
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch-exporter
+  namespace: oms
+  labels:
+    app: opensearch-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opensearch-exporter
+  template:
+    metadata:
+      labels:
+        app: opensearch-exporter
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9114"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: exporter
+          image: prometheuscommunity/elasticsearch-exporter:v1.8.0
+          args:
+            - --es.uri=http://opensearch.oms.svc.cluster.local:9200
+            - --es.all
+            - --es.indices
+            - --es.shards
+            - --es.timeout=10s
+          ports:
+            - name: metrics
+              containerPort: 9114
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            initialDelaySeconds: 20
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch-exporter
+  namespace: oms
+  labels:
+    app: opensearch-exporter
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9114"
+    prometheus.io/path: /metrics
+spec:
+  selector:
+    app: opensearch-exporter
+  ports:
+    - name: metrics
+      port: 9114
+      targetPort: metrics

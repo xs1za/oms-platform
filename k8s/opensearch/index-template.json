@@ -1,0 +1,36 @@
+{
+  "index_patterns": ["oms-audit-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": "__INDEX_REPLICAS__",
+      "refresh_interval": "5s"
+    },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "audit_id": {"type": "keyword"},
+        "schema_version": {"type": "integer"},
+        "event_type": {"type": "keyword"},
+        "service": {"type": "keyword"},
+        "problem_event_id": {"type": "keyword"},
+        "correlation_id": {"type": "keyword"},
+        "trace_id": {"type": "keyword"},
+        "action_id": {"type": "keyword"},
+        "action": {"type": "keyword"},
+        "action_status": {"type": "keyword"},
+        "actor_id": {"type": "keyword"},
+        "actor_name": {"type": "keyword"},
+        "from_status": {"type": "keyword"},
+        "to_status": {"type": "keyword"},
+        "result": {"type": "keyword"},
+        "processing_generation": {"type": "long"},
+        "occurred_at": {"type": "date"}
+      }
+    },
+    "aliases": {
+      "oms-audit": {}
+    }
+  }
+}

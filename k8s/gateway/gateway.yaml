@@ -1,0 +1,49 @@
+# Gateway API: GatewayClass + EnvoyProxy + Gateway.
+# Требуется установленный Envoy Gateway (см. platform/docs/GATEWAY_API.md).
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eg
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+# NodePort с фиксированным номером нужен потому, что kind не даёт LoadBalancer.
+# 30080 совпадает с extraPortMappings в kind-cluster.yaml (host 80 -> node 30080).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: oms-proxy
+  namespace: oms
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: NodePort
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+                - port: 80
+                  nodePort: 30080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: oms-gateway
+  namespace: oms
+spec:
+  gatewayClassName: eg
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: oms-proxy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same

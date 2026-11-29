@@ -1,0 +1,137 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-init-scripts
+  namespace: oms
+data:
+  init.sh: "#!/bin/sh\nset -eu\nOS_URL=\"${OPENSEARCH_URL:-http://opensearch.oms.svc.cluster.local:9200}\"\nuntil curl -fsS\
+    \ \"$OS_URL/_cluster/health?wait_for_status=yellow&timeout=5s\" >/dev/null; do\n  echo \"Waiting for OpenSearch at $OS_URL\"\
+    \n  sleep 5\ndone\nINDEX_REPLICAS=\"${OPENSEARCH_INDEX_REPLICAS:-0}\"\nsed \"s/\"__INDEX_REPLICAS__\"/$INDEX_REPLICAS/g\"\
+    \ /scripts/index-template.json > /tmp/index-template.json\ncurl -fsS -X PUT \"$OS_URL/_index_template/oms-audit-template\"\
+    \ -H \"Content-Type: application/json\" --data-binary @/tmp/index-template.json\npolicy_status=$(curl -sS -o /tmp/ism-policy-response.json\
+    \ -w '%{http_code}' -X PUT \"$OS_URL/_plugins/_ism/policies/oms-audit-30d\" -H \"Content-Type: application/json\" --data-binary\
+    \ @/scripts/ism-policy.json)\nif [ \"$policy_status\" -ge 300 ] && [ \"$policy_status\" -ne 409 ]; then\n  cat /tmp/ism-policy-response.json\n\
+    \  exit 1\nfi\nif [ \"$policy_status\" -eq 409 ]; then\n  echo \"ISM policy oms-audit-30d already exists\"\nfi\ncurl -sS\
+    \ -X POST \"$OS_URL/_plugins/_ism/add/oms-audit-*\" -H \"Content-Type: application/json\" -d '{\"policy_id\":\"oms-audit-30d\"\
+    }' >/dev/null || true\ncurl -sS -X POST \"$OS_URL/_aliases\" -H \"Content-Type: application/json\" -d '{\"actions\":[{\"\
+    add\":{\"index\":\"oms-audit-*\",\"alias\":\"oms-audit\"}}]}' >/dev/null || true\necho \"OpenSearch audit template and\
+    \ ISM policy are ready\"\n"
+  dashboards-init.sh: "#!/bin/sh\nset -eu\nDASH=\"${DASHBOARDS_URL:-http://opensearch-dashboards.oms.svc.cluster.local:5601}\"\
+    \nuntil curl -fsS \"$DASH/api/status\" >/dev/null; do\n  echo \"Waiting for OpenSearch Dashboards at $DASH\"\n  sleep\
+    \ 5\ndone\ncurl -fsS -X POST \"$DASH/api/saved_objects/_import?overwrite=true\" -H \"osd-xsrf: true\" -F \"file=@/scripts/saved_objects.ndjson\"\
+    \necho \"OpenSearch Dashboards saved objects are ready\"\n"
+  index-template.json: "{\n  \"index_patterns\": [\"oms-audit-*\"],\n  \"priority\": 100,\n  \"template\": {\n    \"settings\"\
+    : {\n      \"number_of_shards\": 1,\n      \"number_of_replicas\": \"__INDEX_REPLICAS__\",\n      \"refresh_interval\"\
+    : \"5s\"\n    },\n    \"mappings\": {\n      \"dynamic\": false,\n      \"properties\": {\n        \"audit_id\": {\"type\"\
+    : \"keyword\"},\n        \"schema_version\": {\"type\": \"integer\"},\n        \"event_type\": {\"type\": \"keyword\"\
+    },\n        \"service\": {\"type\": \"keyword\"},\n        \"problem_event_id\": {\"type\": \"keyword\"},\n        \"\
+    correlation_id\": {\"type\": \"keyword\"},\n        \"trace_id\": {\"type\": \"keyword\"},\n        \"action_id\": {\"\
+    type\": \"keyword\"},\n        \"action\": {\"type\": \"keyword\"},\n        \"action_status\": {\"type\": \"keyword\"\
+    },\n        \"actor_id\": {\"type\": \"keyword\"},\n        \"actor_name\": {\"type\": \"keyword\"},\n        \"from_status\"\
+    : {\"type\": \"keyword\"},\n        \"to_status\": {\"type\": \"keyword\"},\n        \"result\": {\"type\": \"keyword\"\
+    },\n        \"processing_generation\": {\"type\": \"long\"},\n        \"occurred_at\": {\"type\": \"date\"}\n      }\n\
+    \    },\n    \"aliases\": {\n      \"oms-audit\": {}\n    }\n  }\n}\n"
+  ism-policy.json: "{\n  \"policy\": {\n    \"description\": \"Delete OMS audit indices 30 days after creation\",\n    \"\
+    default_state\": \"hot\",\n    \"states\": [\n      {\n        \"name\": \"hot\",\n        \"actions\": [],\n        \"\
+    transitions\": [\n          {\n            \"state_name\": \"delete\",\n            \"conditions\": {\n              \"\
+    min_index_age\": \"30d\"\n            }\n          }\n        ]\n      },\n      {\n        \"name\": \"delete\",\n  \
+    \      \"actions\": [\n          {\n            \"delete\": {}\n          }\n        ],\n        \"transitions\": []\n\
+    \      }\n    ],\n    \"ism_template\": [\n      {\n        \"index_patterns\": [\"oms-audit-*\"],\n        \"priority\"\
+    : 100\n      }\n    ]\n  }\n}\n"
+  saved_objects.ndjson: '{"attributes":{"title":"oms-audit-*","timeFieldName":"occurred_at","fields":"[{\"name\":\"audit_id\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"schema_version\",\"type\":\"number\",\"esTypes\":[\"integer\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"event_type\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"service\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"problem_event_id\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"correlation_id\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"trace_id\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"action_id\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"action\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"action_status\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"actor_id\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"actor_name\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"from_status\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"to_status\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"result\",\"type\":\"string\",\"esTypes\":[\"keyword\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"processing_generation\",\"type\":\"number\",\"esTypes\":[\"long\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true},{\"name\":\"occurred_at\",\"type\":\"date\",\"esTypes\":[\"date\"],\"count\":0,\"scripted\":false,\"searchable\":true,\"aggregatable\":true,\"readFromDocValues\":true}]"},"id":"oms-audit-index-pattern","references":[],"type":"index-pattern","updated_at":"2026-11-18T00:00:00.000Z","version":"1"}
+
+    {"attributes":{"title":"OMS audit events","description":"","columns":["occurred_at","service","problem_event_id","correlation_id","trace_id","action","actor_id","result"],"sort":[["occurred_at","desc"]],"kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"\",\"language\":\"kuery\"},\"filter\":[],\"indexRefName\":\"kibanaSavedObjectMeta.searchSourceJSON.index\"}"}},"id":"oms-audit-events","references":[{"name":"kibanaSavedObjectMeta.searchSourceJSON.index","type":"index-pattern","id":"oms-audit-index-pattern"}],"type":"search","updated_at":"2026-11-18T00:00:00.000Z","version":"1"}
+
+    {"attributes":{"title":"OMS audit actions","description":"","columns":["occurred_at","service","actor_id","action","action_status","result"],"sort":[["occurred_at","desc"]],"kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"\",\"language\":\"kuery\"},\"filter\":[],\"indexRefName\":\"kibanaSavedObjectMeta.searchSourceJSON.index\"}"}},"id":"oms-audit-actions","references":[{"name":"kibanaSavedObjectMeta.searchSourceJSON.index","type":"index-pattern","id":"oms-audit-index-pattern"}],"type":"search","updated_at":"2026-11-18T00:00:00.000Z","version":"1"}
+
+    {"attributes":{"title":"OMS audit errors and results","description":"","columns":["occurred_at","service","action","action_status","result","problem_event_id"],"sort":[["occurred_at","desc"]],"kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"\",\"language\":\"kuery\"},\"filter\":[],\"indexRefName\":\"kibanaSavedObjectMeta.searchSourceJSON.index\"}"}},"id":"oms-audit-errors","references":[{"name":"kibanaSavedObjectMeta.searchSourceJSON.index","type":"index-pattern","id":"oms-audit-index-pattern"}],"type":"search","updated_at":"2026-11-18T00:00:00.000Z","version":"1"}
+
+    {"attributes":{"title":"OMS audit","hits":0,"description":"OMS3/OMS4 audit events","panelsJSON":"[{\"version\":\"2.19.0\",\"type\":\"search\",\"gridData\":{\"x\":0,\"y\":0,\"w\":48,\"h\":15,\"i\":\"1\"},\"panelIndex\":\"1\",\"embeddableConfig\":{\"enhancements\":{}},\"panelRefName\":\"panel_0\"},{\"version\":\"2.19.0\",\"type\":\"search\",\"gridData\":{\"x\":0,\"y\":16,\"w\":48,\"h\":15,\"i\":\"2\"},\"panelIndex\":\"2\",\"embeddableConfig\":{\"enhancements\":{}},\"panelRefName\":\"panel_1\"},{\"version\":\"2.19.0\",\"type\":\"search\",\"gridData\":{\"x\":0,\"y\":32,\"w\":48,\"h\":15,\"i\":\"3\"},\"panelIndex\":\"3\",\"embeddableConfig\":{\"enhancements\":{}},\"panelRefName\":\"panel_2\"}]","optionsJSON":"{\"useMargins\":true,\"syncColors\":false,\"syncCursor\":true,\"syncTooltips\":false,\"hidePanelTitles\":false}","version":1,"timeRestore":false,"kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"\",\"language\":\"kuery\"},\"filter\":[]}"}},"id":"oms-audit-dashboard","references":[{"name":"panel_0","type":"search","id":"oms-audit-events"},{"name":"panel_1","type":"search","id":"oms-audit-actions"},{"name":"panel_2","type":"search","id":"oms-audit-errors"}],"type":"dashboard","updated_at":"2026-11-18T00:00:00.000Z","version":"1"}
+
+    '
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opensearch-init
+  namespace: oms
+spec:
+  backoffLimit: 20
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app: opensearch-init
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: init
+        image: curlimages/curl:8.10.1
+        command:
+        - /bin/sh
+        - /scripts/init.sh
+        env:
+        - name: OPENSEARCH_INDEX_REPLICAS
+          value: '0'
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 64Mi
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+      volumes:
+      - name: scripts
+        configMap:
+          name: opensearch-init-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: opensearch-dashboards-init
+  namespace: oms
+spec:
+  backoffLimit: 20
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app: opensearch-dashboards-init
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+      - name: init
+        image: curlimages/curl:8.10.1
+        command:
+        - /bin/sh
+        - /scripts/dashboards-init.sh
+        env:
+        - name: OPENSEARCH_INDEX_REPLICAS
+          value: '0'
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 64Mi
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+      volumes:
+      - name: scripts
+        configMap:
+          name: opensearch-init-scripts

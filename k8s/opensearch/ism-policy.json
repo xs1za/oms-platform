@@ -1,0 +1,35 @@
+{
+  "policy": {
+    "description": "Delete OMS audit indices 30 days after creation",
+    "default_state": "hot",
+    "states": [
+      {
+        "name": "hot",
+        "actions": [],
+        "transitions": [
+          {
+            "state_name": "delete",
+            "conditions": {
+              "min_index_age": "30d"
+            }
+          }
+        ]
+      },
+      {
+        "name": "delete",
+        "actions": [
+          {
+            "delete": {}
+          }
+        ],
+        "transitions": []
+      }
+    ],
+    "ism_template": [
+      {
+        "index_patterns": ["oms-audit-*"],
+        "priority": 100
+      }
+    ]
+  }
+}

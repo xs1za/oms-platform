@@ -1,0 +1,30 @@
+# Values for the official opensearch-dashboards Helm chart.
+# Production runs two Dashboards pods. Exposure and authentication are owned by
+# the platform team and are configured separately with Gateway API HTTPRoute and
+# SecurityPolicy; those objects are not part of this repository.
+replicaCount: 2
+
+image: opensearchproject/opensearch-dashboards
+imageTag: "2.19.0"
+
+opensearchHosts: "https://opensearch.oms.svc.cluster.local:9200"
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+  limits:
+    cpu: "1"
+    memory: 2Gi
+
+extraEnvs:
+  - name: OPENSEARCH_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: opensearch-dashboards-auth
+        key: username
+  - name: OPENSEARCH_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: opensearch-dashboards-auth
+        key: password

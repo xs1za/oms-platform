@@ -1,0 +1,138 @@
+# HTTPRoute для OMS и инфраструктурных UI. Префикс /omsN отрезается:
+# /oms1/api/x -> /api/x.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-web
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - oms.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms1
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms2
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: oms2
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms3
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: oms3
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms4
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: oms4
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms5
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: oms5
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: prometheus
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - prometheus.oms.local
+  rules:
+    - backendRefs:
+        - name: prometheus-server
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kafka-ui
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - kafka.oms.local
+  rules:
+    - backendRefs:
+        - name: akhq
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rabbitmq
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - rabbitmq.oms.local
+  rules:
+    - backendRefs:
+        - name: rabbitmq
+          port: 15672
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mailhog
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - mailhog.oms.local
+  rules:
+    - backendRefs:
+        - name: mailhog
+          port: 8025

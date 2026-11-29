@@ -1,0 +1,149 @@
+sequenceDiagram
+title: OMS Interservice Interaction Through Kafka
+
+autonumber
+
+actor Client as API Client / Postman / Swagger
+
+box rgb(238,247,255) OMS Microservices
+participant OMS1 as OMS1<br/>Auth Service
+participant OMS2 as OMS2<br/>Employee Service
+participant OMS3 as OMS3<br/>Report Service
+participant OMS4 as OMS4<br/>Notification Service
+participant OMS5 as OMS5<br/>Operations Service
+end
+
+participant Kafka@{ "type": "queue" } as Kafka<br/>Broker
+participant Rabbit@{ "type": "queue" } as RabbitMQ
+
+participant DB2@{ "type": "database" } as OMS2<br/>PostgreSQL
+participant DB3@{ "type": "database" } as OMS3<br/>PostgreSQL
+participant DB4@{ "type": "database" } as OMS4<br/>PostgreSQL
+participant OpsStore@{ "type": "database" } as OMS5<br/>PostgreSQL
+
+participant AuditConsumer as Audit consumer<br/>platform.oms-audit
+participant OpenSearch as OpenSearch<br/>oms-audit-*
+
+Note over Client,OpenSearch:Authentication
+
+Client->>OMS1: POST /auth/token<br/>username + password
+OMS1->>OMS1: Validate user credentials
+OMS1->>Kafka: publish auth.user_logged_in<br/>1 partition, no consumer
+OMS1-->>Client: 200 access_token
+
+Client->>OMS1: POST /auth/service-token<br/>client_id + client_secret
+OMS1->>OMS1: Validate service client
+OMS1->>Kafka: publish auth.service_token_issued<br/>1 partition, no consumer
+OMS1-->>Client: 200 service access_token
+
+Note over Client,OpenSearch:People Master Data
+
+Client->>OMS2: POST /api/employees/<br/>Authorization: Bearer token
+OMS2->>OMS1: GET /auth/verify
+OMS1-->>OMS2: active token + scopes
+OMS2->>DB2: INSERT person/address<br/>+ IntegrationOutbox in the same transaction
+DB2-->>OMS2: commit
+OMS2-->>Client: 201 Employee
+
+OMS2->>Kafka: outbox worker publishes people.access.v1<br/>key=aggregate_id<br/>people.identity.changed, people.merged
+OMS2->>Kafka: outbox worker publishes people.performer.v1<br/>key=aggregate_id<br/>people.performer_profile.changed, people.merged
+
+Kafka->>OMS1: consume people.access.v1<br/>group oms1.people.access
+OMS1->>OMS1: apply identity and merge events
+
+Kafka->>OMS5: consume people.performer.v1<br/>group oms5.people.performer
+OMS5->>OpsStore: upsert performer snapshot<br/>event_id inbox + strict aggregate_version order
+
+Note over Client,OpenSearch:Performer Funnel Facts
+
+OMS5->>OMS5: Accept offer / complete shift
+OMS5->>OpsStore: INSERT operations_outbox<br/>in the assignment transaction
+OMS5->>Kafka: funnel outbox publishes operations.performer.v1<br/>key=person_id<br/>operations.shift.assigned, operations.shift.completed
+Kafka->>OMS2: consume operations.performer.v1<br/>group oms2.operations.performer
+OMS2->>DB2: INSERT OperationsEventInbox (event_id unique)<br/>+ PerformerShiftFact (assignment_id + fact_type unique)
+OMS2->>DB2: recompute performer funnel stage<br/>no aggregate_version#59; order-independent
+OMS2->>Kafka: outbox publishes people.performer.v1<br/>people.performer_profile.changed (if stage changed)
+
+Note over Client,OpenSearch:Timesheets
+
+Client->>OMS5: POST /timesheets
+OMS5->>OpsStore: create timesheet(status=submitted)
+OMS5->>Kafka: publish operations.timesheet.submitted<br/>1 partition, no consumer
+OMS5-->>Client: 200 timesheet
+
+Note over Client,OpenSearch:Shift Status Fan-out
+
+OMS5->>OpsStore: persist shift status transition
+OMS5->>Kafka: publish operations.shift.status_changed<br/>key=shift_id, 3 partitions
+
+Kafka->>OMS3: consume operations.shift.status_changed<br/>group oms3.shift-status-cache
+OMS3->>DB3: INSERT processed_shift_status_events<br/>dedup by event_id
+OMS3->>OMS3: mark in-memory report cache stale
+
+Kafka->>OMS4: consume operations.shift.status_changed<br/>group oms4.shift-status-notifications
+OMS4->>DB4: INSERT processed_shift_status_events<br/>dedup by event_id
+OMS4->>OMS4: decide email notification<br/>A30_CHOICE / A40_EXECUTION / A80_CLOSED
+
+OMS3->>DB3: on processing error: problem_events<br/>+ problem_event_outbox (technical retry) in one transaction
+OMS4->>DB4: on processing error: problem_events<br/>+ problem_event_outbox (technical retry) in one transaction
+OMS3->>Rabbit: problem-event relay<br/>technical: 5m / 15m / 1h, then manual_review
+OMS4->>Rabbit: problem-event relay<br/>technical: 5m / 15m / 1h, then manual_review
+
+Note over Client,OpenSearch:Business errors stay pending#59; contract errors go to dlq.
+
+Note over Client,OpenSearch:Report Tasks
+
+Client->>OMS3: POST /api/v1/report-tasks<br/>Idempotency-Key
+OMS3->>DB3: create ReportTask(status=queued)
+OMS3->>Kafka: publish report.requested<br/>1 partition, no consumer
+OMS3-->>Client: 202 Accepted<br/>Location: /api/v1/report-tasks/{taskId}
+OMS3->>OMS3: shifts report runs in an in-process thread
+
+loop Poll until terminal status
+Client->>OMS3: GET /api/v1/report-tasks/{taskId}
+OMS3->>DB3: read task status
+OMS3-->>Client: 200 queued/running/completed/failed<br/>cancelled/expired
+end
+
+Client->>OMS3: DELETE /api/v1/report-tasks/{taskId}
+OMS3->>DB3: mark task cancelled
+OMS3->>Kafka: publish report.cancelled<br/>1 partition, no consumer
+OMS3-->>Client: 204 No Content
+
+Client->>OMS3: GET /api/v1/report-tasks/{taskId}/download
+OMS3->>DB3: verify completed task
+OMS3-->>Client: 200 XLSX report or downloadUrl
+
+Note over Client,OpenSearch:Email Notifications
+
+Client->>OMS4: POST /notifications/email
+OMS4->>OMS4: create delivery record
+OMS4->>Rabbit: publish email.send command
+OMS4->>Kafka: publish notification.email_status<br/>status=queued, 1 partition, no consumer
+OMS4-->>Client: 200 notification record
+
+Rabbit->>OMS4: email worker consumes email.send
+OMS4->>OMS4: SMTP send
+OMS4->>Rabbit: on failure: retry after 30s TTL<br/>max 3 attempts, then DLQ
+OMS4->>Kafka: publish notification.email_status<br/>status=sent/failed/retry/dlq
+
+Note over Client,OpenSearch:Audit Pipeline
+
+OMS3->>DB3: problem event action or worker event<br/>writes audit_outbox in the same transaction
+OMS4->>DB4: problem event action or worker event<br/>writes audit_outbox in the same transaction
+
+DB3->>OMS3: audit relay reads pending audit_outbox rows
+DB4->>OMS4: audit relay reads pending audit_outbox rows
+OMS3->>Kafka: publish oms.audit.v1<br/>key=problem_event_id, schema_version=1
+OMS4->>Kafka: publish oms.audit.v1<br/>key=problem_event_id, schema_version=1
+
+Kafka->>AuditConsumer: consume oms.audit.v1<br/>group platform.oms-audit, manual commit
+AuditConsumer->>AuditConsumer: validate schema, _id=audit_id
+AuditConsumer->>OpenSearch: bulk index oms-audit-YYYY.MM.DD<br/>alias oms-audit, ISM 30 days
+OpenSearch-->>AuditConsumer: bulk result
+AuditConsumer->>Kafka: invalid event -> oms.audit.v1.dlq
+
+AuditConsumer->>AuditConsumer: OpenSearch outage<br/>retry 1/2/4/8/16s, then exit without commit
+AuditConsumer->>AuditConsumer: retriable Kafka errors<br/>backoff 1/2/4/8/16/30s, no commit
+
+Note over Client,OpenSearch:Kafka topic inventory<br/><br/>Topics with consumers<br/>people.access.v1 - producer OMS2 outbox#59; consumer OMS1, group oms1.people.access#59; key aggregate_id#59; 3 partitions<br/>people.performer.v1 - producer OMS2 outbox#59; consumer OMS5, group oms5.people.performer#59; key aggregate_id#59; 3 partitions<br/>operations.performer.v1 - producer OMS5 outbox#59; consumer OMS2, group oms2.operations.performer#59; key person_id#59; 3 partitions#59; retention 7 days<br/>operations.shift.status_changed - producer OMS5#59; consumers OMS3 (oms3.shift-status-cache) and OMS4 (oms4.shift-status-notifications)#59; key shift_id#59; 3 partitions<br/>oms.audit.v1 - producer OMS3/OMS4 audit relay#59; consumer platform.oms-audit#59; key problem_event_id#59; 3 partitions dev / 6 prod#59; retention 30 days<br/><br/>Topics without consumers<br/>auth.user_logged_in, auth.service_token_issued - producer OMS1#59; 1 partition<br/>report.requested, report.cancelled - producer OMS3#59; 1 partition<br/>notification.email_status - producer OMS4#59; 1 partition<br/>oms.audit.v1.dlq - producer audit consumer#59; 3 partitions dev / 6 prod#59; retention 30 days<br/><br/>Dev manifest / legacy / unused<br/>employee.created - created by kafka-dev.yaml#59; no code producer or consumer<br/>report.data_ready, report.completed - not declared and not used<br/>operations.client_created, operations.performer.created, operations.performer.updated,<br/>operations.shift.created, operations.shift.closed, operations.timesheet.submitted<br/>- OMS5 legacy emit: one topic per event_type, no consumers#59; all declared by kafka-dev.yaml<br/>operations.shift.offer_campaign_created, operations.shift.offer_sent, operations.shift.offer_viewed,<br/>operations.shift.offer_declined, operations.shift.offer_won, operations.shift.offer_lost,<br/>operations.shift.performer_assigned - OMS5 legacy emit, no consumers

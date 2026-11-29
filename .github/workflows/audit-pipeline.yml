@@ -1,0 +1,51 @@
+name: audit-pipeline
+
+on:
+  pull_request:
+    paths:
+      - "audit_consumer/**"
+      - "contracts/audit_event.schema.json"
+      - "k8s/audit-consumer*.yaml"
+      - "k8s/opensearch*.yaml"
+      - "k8s/kafka-dev.yaml"
+      - "k8s/prometheus.yaml"
+      - "k8s/production/audit-pipeline.yaml"
+      - ".github/workflows/audit-pipeline.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r audit_consumer/requirements.txt
+      - run: python -m pip install ruff
+      - run: ruff check --select E9,F audit_consumer
+      - run: python -m compileall -q audit_consumer
+      - run: python -m unittest discover -s audit_consumer/tests -v
+
+  build:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f audit_consumer/Dockerfile -t oms-audit-consumer:ci .
+
+  manifests:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - run: |
+          kubectl apply --dry-run=client --validate=false -f k8s/kafka-dev.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/opensearch-dev.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/opensearch-dashboards.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/opensearch-init.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/audit-consumer.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/audit-consumer-e2e.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/prometheus.yaml
+          kubectl apply --dry-run=client --validate=false -f k8s/production/audit-pipeline.yaml
