@@ -76,7 +76,10 @@ python -m json.tool platform/contracts/postman_oms_microservices_collection.json
 - OpenAPI operations, которых нет в collection, добавляются автоматически;
 - операции, которых больше нет в OpenAPI, удаляются из collection;
 - каждый путь OpenAPI должен попасть ровно в одну папку сервиса; health-пути проверяются по `x-postman-services`. При нарушении генератор завершается с ошибкой;
-- дубли по `method + path` удаляются с учетом того, что `{taskId}` и `{{reportTaskId}}` считаются одним path-параметром.
+- дубли по `method + path` удаляются с учетом того, что `{taskId}` и `{{reportTaskId}}` считаются одним path-параметром;
+- path-параметры существующих запросов пересобираются из OpenAPI, поэтому `{{param}}` не остается;
+- security-заголовки добавляются и перезаписываются из `security` операции: `bearerAuth` → `Bearer {{access_token}}`, `serviceTokenAuth` → `{{oms2_service_secret}}`, `internalServiceTokenAuth` → `{{oms5_internal_service_secret}}`;
+- в URL добавляются только обязательные query-параметры; необязательные фильтры остаются в OpenAPI как документация.
 
 ## Режимы генерации
 
@@ -121,7 +124,7 @@ python platform/scripts/generate_postman_collection.py `
 - создает базовую Postman collection v2.1;
 - добавляет service folders `OMS1`-`OMS5`;
 - добавляет requests, descriptions, JSON body examples и mock-ready response examples из OpenAPI;
-- добавляет переменные `oms1_base_url`-`oms5_base_url`, `access_token` и `service_token`.
+- добавляет переменные `oms1_base_url`-`oms5_base_url`, `access_token`, `service_token`, `oms2_service_secret`, `oms5_internal_service_secret` и переменные для path-параметров.
 
 Ограничение: from-scratch режим не может восстановить ручные Postman scripts, сложные сценарии polling и custom mock examples, если они не описаны в OpenAPI. Для сохранения таких вещей используйте overlay-режим.
 

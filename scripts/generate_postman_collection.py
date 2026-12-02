@@ -65,6 +65,8 @@ def empty_collection(openapi: dict[str, Any]) -> dict[str, Any]:
             {"key": "oms5_base_url", "value": "http://oms.local/oms5"},
             {"key": "access_token", "value": ""},
             {"key": "service_token", "value": ""},
+            {"key": "oms2_service_secret", "value": ""},
+            {"key": "oms5_internal_service_secret", "value": ""},
         ],
     }
 
@@ -145,8 +147,8 @@ def request_url_raw(request: dict[str, Any]) -> str:
     return ""
 
 
-def build_operation_index(openapi: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
-    operations: dict[tuple[str, str], dict[str, Any]] = {}
+def build_operation_index(openapi: dict[str, Any]) -> dict[tuple[str, str], tuple[str, dict[str, Any]]]:
+    operations: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
     for path, path_item in openapi.get("paths", {}).items():
         if not isinstance(path_item, dict):
             continue
@@ -154,19 +156,19 @@ def build_operation_index(openapi: dict[str, Any]) -> dict[tuple[str, str], dict
             method_upper = method.upper()
             if method_upper not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}:
                 continue
-            operations[(method_upper, normalize_path(path))] = operation
+            operations[(method_upper, normalize_path(path))] = (path, operation)
     return operations
 
 
-def iter_openapi_operations(openapi: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
-    result: list[tuple[str, str, dict[str, Any]]] = []
+def iter_openapi_operations(openapi: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
+    result: list[tuple[str, str, str, dict[str, Any]]] = []
     for path, path_item in openapi.get("paths", {}).items():
         if not isinstance(path_item, dict):
             continue
         for method, operation in path_item.items():
             method_upper = method.upper()
             if method_upper in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}:
-                result.append((method_upper, normalize_path(path), operation))
+                result.append((method_upper, normalize_path(path), path, operation))
     return result
 
 
@@ -377,7 +379,7 @@ def header_parameter_value(parameter: dict[str, Any]) -> str:
     if parameter.get("name") == "Idempotency-Key":
         return "{{$guid}}"
     if parameter.get("name") == "X-Service-Token":
-        return "{{service_token}}"
+        return "{{oms2_service_secret}}"
     return ""
 
 
@@ -404,6 +406,8 @@ def append_openapi_query_parameters(raw_url: str, operation: dict[str, Any]) -> 
     for parameter in parameters:
         if not isinstance(parameter, dict) or parameter.get("in") != "query":
             continue
+        if not parameter.get("required"):
+            continue
         name = parameter.get("name")
         if not isinstance(name, str) or not name:
             continue
@@ -422,14 +426,21 @@ def merge_openapi_query_parameters(request: dict[str, Any], operation: dict[str,
     request["url"] = append_openapi_query_parameters(base_url, operation)
 
 
-def merge_request_header(request: dict[str, Any], key: str, value: str, description: str | None = None) -> None:
+def merge_request_header(
+    request: dict[str, Any],
+    key: str,
+    value: str,
+    description: str | None = None,
+    *,
+    force: bool = False,
+) -> None:
     headers = request.setdefault("header", [])
     if not isinstance(headers, list):
         request["header"] = headers = []
 
     for header in headers:
         if isinstance(header, dict) and str(header.get("key", "")).lower() == key.lower():
-            if not header.get("value") and value:
+            if force or (not header.get("value") and value):
                 header["value"] = value
             if description and not header.get("description"):
                 header["description"] = description
@@ -443,7 +454,8 @@ def merge_request_header(request: dict[str, Any], key: str, value: str, descript
 
 SECURITY_SCHEME_HEADERS = {
     "bearerAuth": ("Authorization", "Bearer {{access_token}}"),
-    "serviceTokenAuth": ("X-Service-Token", "{{service_token}}"),
+    "serviceTokenAuth": ("X-Service-Token", "{{oms2_service_secret}}"),
+    "internalServiceTokenAuth": ("X-Service-Token", "{{oms5_internal_service_secret}}"),
 }
 
 
@@ -458,7 +470,7 @@ def merge_security_headers(request: dict[str, Any], operation: dict[str, Any]) -
         for scheme_name in requirement:
             header = SECURITY_SCHEME_HEADERS.get(scheme_name)
             if header is not None:
-                merge_request_header(request, header[0], header[1])
+                merge_request_header(request, header[0], header[1], force=True)
 
 
 def merge_openapi_header_parameters(request: dict[str, Any], operation: dict[str, Any]) -> None:
@@ -575,7 +587,7 @@ def normalize_health_response_examples(item: dict[str, Any], service_name: str |
 def append_missing_openapi_operations(collection: dict[str, Any], openapi: dict[str, Any]) -> None:
     existing = collection_operation_keys(collection.get("item", []))
     existing_by_service = collection_operation_keys_by_service(collection.get("item", []))
-    for method, path, operation in iter_openapi_operations(openapi):
+    for method, path, openapi_path, operation in iter_openapi_operations(openapi):
         postman_services = operation.get("x-postman-services")
         if isinstance(postman_services, list) and postman_services:
             for service_name in postman_services:
@@ -587,7 +599,7 @@ def append_missing_openapi_operations(collection: dict[str, Any], openapi: dict[
                     continue
                 service_folder = ensure_service_folder(collection, service_name)
                 target_folder = ensure_healthcheck_folder(service_folder) if path.startswith("/health") else service_folder
-                target_folder.setdefault("item", []).append(create_item_from_operation(openapi, method, path, operation, service_name))
+                target_folder.setdefault("item", []).append(create_item_from_operation(openapi, method, openapi_path, operation, service_name))
                 existing_by_service.add(service_key)
                 existing.add((method, path))
             continue
@@ -598,7 +610,7 @@ def append_missing_openapi_operations(collection: dict[str, Any], openapi: dict[
         service_name = service_name_for_operation(path, operation)
         service_folder = ensure_service_folder(collection, service_name)
         target_folder = ensure_healthcheck_folder(service_folder) if path.startswith("/health") else service_folder
-        target_folder.setdefault("item", []).append(create_item_from_operation(openapi, method, path, operation, service_name))
+        target_folder.setdefault("item", []).append(create_item_from_operation(openapi, method, openapi_path, operation, service_name))
         existing.add(key)
 
 
@@ -631,7 +643,7 @@ def remove_duplicate_operation_items(items: list[dict[str, Any]], seen: set[tupl
 
 def remove_stale_operations(collection: dict[str, Any], openapi: dict[str, Any]) -> None:
     """Drop collection requests whose method/path no longer exists in OpenAPI."""
-    allowed = {(method, path) for method, path, _ in iter_openapi_operations(openapi)}
+    allowed = {(method, path) for method, path, _, _ in iter_openapi_operations(openapi)}
 
     def prune(items: list[dict[str, Any]]) -> None:
         kept: list[dict[str, Any]] = []
@@ -677,12 +689,12 @@ def validate_folder_coverage(collection: dict[str, Any], openapi: dict[str, Any]
             placed.extend(collect_service_folder_operations(name, folder["item"]))
 
     errors: list[str] = []
-    allowed = {(method, path) for method, path, _ in iter_openapi_operations(openapi)}
+    allowed = {(method, path) for method, path, _, _ in iter_openapi_operations(openapi)}
     for service_name, method, path in placed:
         if (method, path) not in allowed:
             errors.append(f"{method} {path} is in {service_name} but not in OpenAPI")
 
-    for method, path, operation in iter_openapi_operations(openapi):
+    for method, path, _, operation in iter_openapi_operations(openapi):
         matches = [(service_name, m, p) for service_name, m, p in placed if m == method and p == path]
         postman_services = operation.get("x-postman-services")
         if isinstance(postman_services, list) and postman_services:
@@ -810,7 +822,7 @@ def ensure_raw_json_body(request: dict[str, Any], schema: dict[str, Any] | None,
 def update_item_from_openapi(
     item: dict[str, Any],
     openapi: dict[str, Any],
-    operations: dict[tuple[str, str], dict[str, Any]],
+    operations: dict[tuple[str, str], tuple[str, dict[str, Any]]],
     *,
     refresh_responses: bool = False,
 ) -> None:
@@ -820,9 +832,10 @@ def update_item_from_openapi(
 
     method = str(request.get("method", "GET")).upper()
     path = normalize_path(request_url_raw(request))
-    operation = operations.get((method, path))
-    if operation is None:
+    entry = operations.get((method, path))
+    if entry is None:
         return
+    openapi_path, operation = entry
 
     schema = operation_request_schema(openapi, operation)
     example = operation_request_example(operation)
@@ -832,8 +845,16 @@ def update_item_from_openapi(
     if not path.startswith("/health"):
         item["name"] = display_name_for_operation(method, path, operation)
     ensure_raw_json_body(request, schema, example)
+    raw_url = request_url_raw(request)
+    base_url_match = re.match(r"^(\{\{[^}]+\}\})", raw_url)
+    if base_url_match:
+        request["url"] = append_openapi_query_parameters(
+            base_url_match.group(1) + postman_path_from_openapi(openapi_path),
+            operation,
+        )
     merge_openapi_query_parameters(request, operation)
     merge_openapi_header_parameters(request, operation)
+    merge_security_headers(request, operation)
     normalize_request_headers(request)
     if refresh_responses:
         item["response"] = response_examples_from_openapi(openapi, operation)
@@ -871,6 +892,11 @@ def generate_collection(
     collection = copy.deepcopy(overlay)
     ensure_collection_variable(collection, "access_token")
     ensure_collection_variable(collection, "service_token")
+    ensure_collection_variable(collection, "oms2_service_secret")
+    ensure_collection_variable(collection, "oms5_internal_service_secret")
+    for _, _, openapi_path, _ in iter_openapi_operations(openapi):
+        for parameter_name in re.findall(r"\{([^}]+)\}", openapi_path):
+            ensure_collection_variable(collection, parameter_name)
     operations = build_operation_index(openapi)
     walk_items(collection.get("item", []), openapi, operations, refresh_responses=refresh_responses)
     remove_stale_operations(collection, openapi)

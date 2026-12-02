@@ -251,7 +251,12 @@
           "name": "OMS5 create client node",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms5_base_url}}/clients",
             "description": "### OMS5 create client node\n\nСоздаёт узел оргструктуры: head → division → object. Глубина не больше трёх уровней, head без родителя, division подчиняется head, object — division либо существует автономно. Магазин (object) хранит адрес, country_code, timezone и координаты WGS84; shifts.client_id должен ссылаться только на object.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"name\"\n  ],\n  \"properties\": {\n    \"name\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    },\n    \"external_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 255\n    },\n    \"client_type_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"head\",\n        \"division\",\n        \"object\"\n      ],\n      \"default\": \"head\"\n    },\n    \"parent_client_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"uuid\"\n    },\n    \"address\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 500\n    },\n    \"country_code\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"pattern\": \"^[A-Za-z]{2}$\"\n    },\n    \"timezone\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 64\n    },\n    \"lon\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"minimum\": -180,\n      \"maximum\": 180\n    },\n    \"lat\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"minimum\": -90,\n      \"maximum\": 90\n    }\n  }\n}\n```",
             "body": {
@@ -385,6 +390,30 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "401 Unauthorized",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -399,7 +428,7 @@
               }
             ],
             "url": "{{oms5_base_url}}/shifts",
-            "description": "### OMS5 create shift\n\nСоздаёт смену. Автор берётся из проверенного JWT, поля created_by_* в теле отсутствуют и отклоняются. Для внешнего пользователя client_id обязан быть object в поддереве organization_id из токена, иначе 403 organization_scope_violation.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"client_id\",\n    \"starts_at\",\n    \"ends_at\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"client_id\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"starts_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"ends_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"location\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 255\n    },\n    \"required_performers_count\": {\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 1,\n      \"default\": 1\n    }\n  }\n}\n```",
+            "description": "### OMS5 create shift\n\nСоздаёт смену. Автор берётся из проверенного JWT, поля created_by_* в теле отсутствуют и отклоняются. Для внешнего пользователя client_id обязан быть object в поддереве organization_id из токена, иначе 403 organization_scope_violation.\n\nAccess: manager, supervisor or administrator. An external_user may create a shift only for a client inside the organization from the token.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"client_id\",\n    \"starts_at\",\n    \"ends_at\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"client_id\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"starts_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"ends_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"location\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 255\n    },\n    \"required_performers_count\": {\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 1,\n      \"default\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"client_id\": \"3f6e2890-f24e-48e3-9034-c81f64716ebd\",\n  \"starts_at\": \"2026-11-01T09:00:00Z\",\n  \"ends_at\": \"2026-11-01T17:00:00Z\",\n  \"location\": \"Минск, объект 12\",\n  \"required_performers_count\": 1\n}",
@@ -528,7 +557,7 @@
             "header": [
               {
                 "key": "X-Service-Token",
-                "value": "{{service_token}}",
+                "value": "{{oms2_service_secret}}",
                 "description": "Service token OMS2 из секрета OMS2_SERVICE_SECRET"
               }
             ],
@@ -739,7 +768,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms5_base_url}}/shifts/{{param}}/transition",
+            "url": "{{oms5_base_url}}/shifts/{{shiftId}}/transition",
             "description": "### OMS5 transition shift status\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"new_status\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"new_status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"A00_DRAFT\",\n        \"A10_CONFIRM\",\n        \"A20_SOURCING\",\n        \"A30_CHOICE\",\n        \"A40_EXECUTION\",\n        \"A50_VERIFY\",\n        \"A60_SETTLE\",\n        \"A70_CONFIRM\",\n        \"A80_CLOSED\",\n        \"A90_ARCHIVE\"\n      ]\n    },\n    \"reason\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"close_reason\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"paid\",\n        \"canceled\",\n        \"failed\",\n        \"deleted\",\n        null\n      ]\n    },\n    \"failure_reason\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"absence\",\n        \"no_performer_found\",\n        \"client_rejected\",\n        \"timesheet_invalid\",\n        \"manual_admin_decision\",\n        null\n      ]\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -868,6 +897,30 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "401 Unauthorized",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -876,7 +929,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{oms5_base_url}}/shifts/{{param}}/history",
+            "url": "{{oms5_base_url}}/shifts/{{shiftId}}/history",
             "description": "### OMS5 get shift status history"
           },
           "response": [
@@ -928,7 +981,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms5_base_url}}/shifts/{{param}}/offer-campaigns",
+            "url": "{{oms5_base_url}}/shifts/{{shiftId}}/offer-campaigns",
             "description": "### OMS5 create shift offer campaign\n\nСоздаёт кампанию и офферы для активных канонических профилей. Автор берётся из JWT. Совпадение actor.person_id с performer.person_id отклоняет всю кампанию с 409 self_assignment_not_allowed без создания записей и событий. Merged и неактивные профили отклоняются.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"performer_ids\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"performer_ids\": {\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"uniqueItems\": true,\n      \"items\": {\n        \"type\": \"string\",\n        \"format\": \"uuid\"\n      }\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -1018,6 +1071,30 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "401 Unauthorized",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -1026,7 +1103,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{oms5_base_url}}/public/shift-offers/{{param}}",
+            "url": "{{oms5_base_url}}/public/shift-offers/{{token}}",
             "description": "### OMS5 get public shift offer"
           },
           "response": [
@@ -1073,7 +1150,7 @@
           "request": {
             "method": "POST",
             "header": [],
-            "url": "{{oms5_base_url}}/public/shift-offers/{{param}}/viewed",
+            "url": "{{oms5_base_url}}/public/shift-offers/{{token}}/viewed",
             "description": "### OMS5 mark public shift offer viewed"
           },
           "response": [
@@ -1120,7 +1197,7 @@
           "request": {
             "method": "POST",
             "header": [],
-            "url": "{{oms5_base_url}}/public/shift-offers/{{param}}/accept",
+            "url": "{{oms5_base_url}}/public/shift-offers/{{token}}/accept",
             "description": "### OMS5 accept public shift offer"
           },
           "response": [
@@ -1179,7 +1256,7 @@
           "request": {
             "method": "POST",
             "header": [],
-            "url": "{{oms5_base_url}}/public/shift-offers/{{param}}/decline",
+            "url": "{{oms5_base_url}}/public/shift-offers/{{token}}/decline",
             "description": "### OMS5 decline public shift offer"
           },
           "response": [
@@ -1225,7 +1302,12 @@
           "name": "OMS5 auto close unfilled shifts after reporting period",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "X-Service-Token",
+                "value": "{{oms5_internal_service_secret}}"
+              }
+            ],
             "url": "{{oms5_base_url}}/internal/shifts/auto-close-unfilled",
             "description": "### OMS5 auto close unfilled shifts after reporting period"
           },
@@ -1253,6 +1335,18 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "401 Unauthorized",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -1260,7 +1354,12 @@
           "name": "OMS5 create timesheet",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms5_base_url}}/timesheets",
             "description": "### OMS5 create timesheet\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"performer_id\",\n    \"shift_id\",\n    \"work_date\",\n    \"hours\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"performer_id\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"shift_id\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"work_date\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"hours\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"maximum\": 24\n    }\n  }\n}\n```",
             "body": {
@@ -1362,6 +1461,18 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -1433,8 +1544,13 @@
           "name": "OMS5 list shifts by starts_at for internal reports",
           "request": {
             "method": "GET",
-            "header": [],
-            "url": "{{oms5_base_url}}/internal/shifts?startsAtFrom=2026-09-20T12:00:00Z&startsAtTo=2026-09-20T12:00:00Z",
+            "header": [
+              {
+                "key": "X-Service-Token",
+                "value": "{{oms5_internal_service_secret}}"
+              }
+            ],
+            "url": "{{oms5_base_url}}/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z",
             "description": "### OMS5 list shifts by starts_at for internal reports"
           },
           "response": [
@@ -1466,6 +1582,18 @@
               "name": "500 Internal server error",
               "status": "Internal server error",
               "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "401 Unauthorized",
+              "status": "Unauthorized",
+              "code": 401,
               "header": [
                 {
                   "key": "Content-Type",
@@ -1547,10 +1675,10 @@
             "header": [
               {
                 "key": "X-Service-Token",
-                "value": "{{service_token}}"
+                "value": "{{oms2_service_secret}}"
               }
             ],
-            "url": "{{oms5_base_url}}/performers/by-person/{{param}}",
+            "url": "{{oms5_base_url}}/performers/by-person/{{personId}}",
             "description": "### OMS5 get performer projection by person_id\n\nВнутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профили не возвращаются: поиск идёт по merged_into_performer_id IS NULL."
           },
           "response": [
@@ -1623,10 +1751,10 @@
             "header": [
               {
                 "key": "X-Service-Token",
-                "value": "{{service_token}}"
+                "value": "{{oms2_service_secret}}"
               }
             ],
-            "url": "{{oms5_base_url}}/performers/{{param}}",
+            "url": "{{oms5_base_url}}/performers/{{performerId}}",
             "description": "### OMS5 get performer projection by performer_id\n\nВнутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профиль возвращается с заполненным merged_into_performer_id."
           },
           "response": [
@@ -1830,7 +1958,7 @@
               }
             ],
             "url": "{{oms2_base_url}}/api/employees/",
-            "description": "### OMS2 list employees"
+            "description": "### OMS2 list employees\n\n\n\nAccess: manager, supervisor or administrator. A service token with scope employees is accepted."
           },
           "response": [
             {
@@ -1894,7 +2022,7 @@
               }
             ],
             "url": "{{oms2_base_url}}/api/employees/",
-            "description": "### OMS2 create employee\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"gender\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": \"string\",\n      \"maxLength\": 50\n    },\n    \"personnel_number\": {\n      \"type\": \"string\",\n      \"maxLength\": 250\n    },\n    \"gender\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 6\n    }\n  }\n}\n```",
+            "description": "### OMS2 create employee\n\n\n\nAccess: administrator role only.\n\nLegacy compatibility endpoint. It creates a Person and ignores personnel_number. Use POST /api/v1/people for new integrations.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"gender\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": \"string\",\n      \"maxLength\": 50\n    },\n    \"personnel_number\": {\n      \"type\": \"string\",\n      \"maxLength\": 250,\n      \"deprecated\": true,\n      \"description\": \"Accepted for backward compatibility. POST /api/employees/ ignores this field; store personnel numbers through the OMS2 Person and work-period APIs.\"\n    },\n    \"gender\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 6\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"surname\": \"Иванов\",\n  \"firstname\": \"Иван\",\n  \"patronymic\": \"Иванович\",\n  \"personnel_number\": \"EMP-0001\",\n  \"gender\": \"M\"\n}",
@@ -1926,7 +2054,9 @@
                       },
                       "personnel_number": {
                         "type": "string",
-                        "maxLength": 250
+                        "maxLength": 250,
+                        "deprecated": true,
+                        "description": "Accepted for backward compatibility. POST /api/employees/ ignores this field; store personnel numbers through the OMS2 Person and work-period APIs."
                       },
                       "gender": {
                         "type": "string",
@@ -1999,6 +2129,18 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -2012,8 +2154,8 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms2_base_url}}/api/employees/{{param}}/",
-            "description": "### OMS2 get employee by ID"
+            "url": "{{oms2_base_url}}/api/employees/{{employee_id}}/",
+            "description": "### OMS2 get employee by ID\n\n\n\nAccess: manager, supervisor or administrator. A service token with scope employees is accepted."
           },
           "response": [
             {
@@ -2063,6 +2205,18 @@
                 }
               ],
               "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 Forbidden",
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
             }
           ]
         },
@@ -2082,7 +2236,7 @@
               }
             ],
             "url": "{{oms2_base_url}}/api/v1/people",
-            "description": "### OMS2 create canonical Person\n\nСоздаёт Person в статусе provisional и ставит событие people.identity.changed в outbox. Ответ содержит возможных дублей по нормализованному имени и контактам; автоматическое объединение выполняется только по подтверждённому INN/SNILS.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"gender\"\n  ],\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 50\n    },\n    \"gender\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"M\",\n        \"F\",\n        \"U\"\n      ]\n    },\n    \"contacts\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"type\",\n          \"value\"\n        ],\n        \"properties\": {\n          \"type\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"phone\",\n              \"email\"\n            ]\n          },\n          \"value\": {\n            \"type\": \"string\",\n            \"minLength\": 1\n          },\n          \"is_primary\": {\n            \"type\": \"boolean\",\n            \"default\": false\n          }\n        }\n      }\n    }\n  }\n}\n```",
+            "description": "### OMS2 create canonical Person\n\nСоздаёт Person в статусе provisional и ставит событие people.identity.changed в outbox. Ответ содержит возможных дублей по нормализованному имени и контактам; автоматическое объединение выполняется только по подтверждённому INN/SNILS.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"gender\"\n  ],\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 50\n    },\n    \"gender\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"M\",\n        \"F\",\n        \"U\"\n      ]\n    },\n    \"contacts\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"type\",\n          \"value\"\n        ],\n        \"properties\": {\n          \"type\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"phone\",\n              \"email\"\n            ]\n          },\n          \"value\": {\n            \"type\": \"string\",\n            \"minLength\": 1\n          },\n          \"is_primary\": {\n            \"type\": \"boolean\",\n            \"default\": false\n          }\n        }\n      }\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"surname\": \"Иванов\",\n  \"firstname\": \"Иван\",\n  \"patronymic\": \"Иванович\",\n  \"gender\": \"M\",\n  \"contacts\": [\n    {\n      \"type\": \"phone\",\n      \"value\": \"+79161234567\",\n      \"is_primary\": true\n    }\n  ]\n}",
@@ -2233,8 +2387,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/documents",
-            "description": "### OMS2 add person document\n\nДобавляет паспорт или свидетельство о смене имени. Номер хранится зашифрованным, для точного поиска используется HMAC. Документ создаётся в статусе pending_verification. Требует роль administrator.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"document_type\",\n    \"issuing_country_code\",\n    \"document_number\",\n    \"issued_at\"\n  ],\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"passport\",\n        \"name_change_certificate\"\n      ]\n    },\n    \"passport_kind\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"national\",\n        \"foreign\",\n        \"other\",\n        null\n      ]\n    },\n    \"issuing_country_code\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[A-Za-z]{2}$\"\n    },\n    \"document_number\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 64\n    },\n    \"issued_at\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"valid_from\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"date\"\n    },\n    \"valid_to\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"date\"\n    },\n    \"is_primary\": {\n      \"type\": \"boolean\",\n      \"default\": false\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/documents",
+            "description": "### OMS2 add person document\n\nДобавляет паспорт или свидетельство о смене имени. Номер хранится зашифрованным, для точного поиска используется HMAC. Документ создаётся в статусе pending_verification. Требует роль administrator.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"document_type\",\n    \"issuing_country_code\",\n    \"document_number\",\n    \"issued_at\"\n  ],\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"passport\",\n        \"name_change_certificate\"\n      ]\n    },\n    \"passport_kind\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"national\",\n        \"foreign\",\n        \"other\",\n        null\n      ]\n    },\n    \"issuing_country_code\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[A-Za-z]{2}$\"\n    },\n    \"document_number\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 64\n    },\n    \"issued_at\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"valid_from\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"date\"\n    },\n    \"valid_to\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"date\"\n    },\n    \"is_primary\": {\n      \"type\": \"boolean\",\n      \"default\": false\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"document_type\": \"passport\",\n  \"passport_kind\": \"national\",\n  \"issuing_country_code\": \"RU\",\n  \"document_number\": \"4510 123456\",\n  \"issued_at\": \"2020-05-14\",\n  \"valid_from\": \"2020-05-14\",\n  \"valid_to\": \"2030-05-14\",\n  \"is_primary\": true\n}",
@@ -2384,8 +2538,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/documents/{{param}}/verify",
-            "description": "### OMS2 verify person document\n\nВыносит решение по документу. Подтверждённый основной паспорт переводит Person в identity_status=verified. Совпадение паспорта с другим человеком требует ручного разбора (409 document_identity_conflict).\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"decision\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified\",\n        \"rejected\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/documents/{{documentId}}/verify",
+            "description": "### OMS2 verify person document\n\nВыносит решение по документу. Подтверждённый основной паспорт переводит Person в identity_status=verified. Совпадение паспорта с другим человеком требует ручного разбора (409 document_identity_conflict).\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"decision\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified\",\n        \"rejected\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"decision\": \"verified\",\n  \"reason\": \"паспорт проверен\"\n}",
@@ -2519,8 +2673,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/documents/{{param}}/replace",
-            "description": "### OMS2 replace passport\n\nПомечает старый подтверждённый паспорт как replaced и переносит признак основного на новый документ. История не удаляется, авторство прежних действий не меняется.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"replacement_document_id\",\n    \"effective_at\",\n    \"reason_code\"\n  ],\n  \"properties\": {\n    \"replacement_document_id\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9]+$\",\n      \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n    },\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"expired_by_age\",\n        \"damaged\",\n        \"lost\",\n        \"other\"\n      ]\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/documents/{{documentId}}/replace",
+            "description": "### OMS2 replace passport\n\nПомечает старый подтверждённый паспорт как replaced и переносит признак основного на новый документ. История не удаляется, авторство прежних действий не меняется.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"replacement_document_id\",\n    \"effective_at\",\n    \"reason_code\"\n  ],\n  \"properties\": {\n    \"replacement_document_id\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9]+$\",\n      \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n    },\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"expired_by_age\",\n        \"damaged\",\n        \"lost\",\n        \"other\"\n      ]\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"replacement_document_id\": \"778\",\n  \"effective_at\": \"2026-10-28T12:00:00Z\",\n  \"reason_code\": \"expired_by_age\"\n}",
@@ -2661,8 +2815,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/identifiers",
-            "description": "### OMS2 add INN or SNILS\n\nДобавляет ИНН или СНИЛС (только RU) с проверкой контрольной суммы. Значение хранится зашифрованным, для точного совпадения используется HMAC. Идентификатор создаётся в статусе pending.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"identifier_type\",\n    \"country_code\",\n    \"identifier_value\"\n  ],\n  \"properties\": {\n    \"identifier_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"inn\",\n        \"snils\"\n      ]\n    },\n    \"country_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"RU\"\n      ]\n    },\n    \"identifier_value\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 32\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/identifiers",
+            "description": "### OMS2 add INN or SNILS\n\nДобавляет ИНН или СНИЛС (только RU) с проверкой контрольной суммы. Значение хранится зашифрованным, для точного совпадения используется HMAC. Идентификатор создаётся в статусе pending.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"identifier_type\",\n    \"country_code\",\n    \"identifier_value\"\n  ],\n  \"properties\": {\n    \"identifier_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"inn\",\n        \"snils\"\n      ]\n    },\n    \"country_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"RU\"\n      ]\n    },\n    \"identifier_value\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 32\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"identifier_type\": \"inn\",\n  \"country_code\": \"RU\",\n  \"identifier_value\": \"500100732259\"\n}",
@@ -2779,8 +2933,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/identifiers/{{param}}/verify",
-            "description": "### OMS2 verify INN or SNILS\n\nПодтверждает идентификатор. При точном совпадении с уже подтверждённым INN/SNILS другого человека выполняется автоматическое объединение дублей (resolution=linked_existing_person), иначе создаётся новый подтверждённый идентификатор.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"decision\",\n    \"verification_method\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified\",\n        \"rejected\"\n      ]\n    },\n    \"verification_method\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"official_source\",\n        \"manual_document\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/identifiers/{{identifierId}}/verify",
+            "description": "### OMS2 verify INN or SNILS\n\nПодтверждает идентификатор. При точном совпадении с уже подтверждённым INN/SNILS другого человека выполняется автоматическое объединение дублей (resolution=linked_existing_person), иначе создаётся новый подтверждённый идентификатор.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"decision\",\n    \"verification_method\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified\",\n        \"rejected\"\n      ]\n    },\n    \"verification_method\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"official_source\",\n        \"manual_document\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"decision\": \"verified\",\n  \"verification_method\": \"official_source\",\n  \"reason\": \"проверено в ФНС\"\n}",
@@ -2922,8 +3076,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/legal-name-changes",
-            "description": "### OMS2 change legal name\n\nСоздаёт новую версию ФИО с сохранением истории и публикует people.identity.changed и people.performer_profile.changed. person_id, username, login methods и роли не меняются. Для marriage, divorce и court_order требуется подтверждённое свидетельство о смене имени.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"effective_at\",\n    \"reason_code\"\n  ],\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 50\n    },\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"marriage\",\n        \"divorce\",\n        \"court_order\",\n        \"correction\",\n        \"other\"\n      ]\n    },\n    \"source_document_id\": {\n      \"oneOf\": [\n        {\n          \"type\": \"string\",\n          \"pattern\": \"^[0-9]+$\",\n          \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n        },\n        {\n          \"type\": \"null\"\n        }\n      ]\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/legal-name-changes",
+            "description": "### OMS2 change legal name\n\nСоздаёт новую версию ФИО с сохранением истории и публикует people.identity.changed и people.performer_profile.changed. person_id, username, login methods и роли не меняются. Для marriage, divorce и court_order требуется подтверждённое свидетельство о смене имени.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"surname\",\n    \"firstname\",\n    \"effective_at\",\n    \"reason_code\"\n  ],\n  \"properties\": {\n    \"surname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"firstname\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 50\n    },\n    \"patronymic\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 50\n    },\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"marriage\",\n        \"divorce\",\n        \"court_order\",\n        \"correction\",\n        \"other\"\n      ]\n    },\n    \"source_document_id\": {\n      \"oneOf\": [\n        {\n          \"type\": \"string\",\n          \"pattern\": \"^[0-9]+$\",\n          \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n        },\n        {\n          \"type\": \"null\"\n        }\n      ]\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"surname\": \"Петрова\",\n  \"firstname\": \"Анна\",\n  \"patronymic\": \"Сергеевна\",\n  \"effective_at\": \"2026-10-29T00:00:00Z\",\n  \"reason_code\": \"marriage\",\n  \"source_document_id\": \"515\"\n}",
@@ -3090,8 +3244,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/merge",
-            "description": "### OMS2 merge duplicate persons\n\nОбъединяет дубль с канонической персоной. Для reason_code=verified_identifier требуется точное совпадение подтверждённого INN/SNILS или паспорта. Публикует people.merged в оба топика; история, идентификаторы и профиль дубля сохраняются со ссылкой на каноническую персону. Требует роль administrator.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"canonical_person_id\",\n    \"reason_code\"\n  ],\n  \"properties\": {\n    \"canonical_person_id\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9]+$\",\n      \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n    },\n    \"reason_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified_identifier\",\n        \"manual_review\",\n        \"data_correction\"\n      ]\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{duplicatePersonId}}/merge",
+            "description": "### OMS2 merge duplicate persons\n\nОбъединяет дубль с канонической персоной. Для reason_code=verified_identifier требуется точное совпадение подтверждённого INN/SNILS или паспорта. Публикует people.merged в оба топика; история, идентификаторы и профиль дубля сохраняются со ссылкой на каноническую персону. Требует роль administrator.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"canonical_person_id\",\n    \"reason_code\"\n  ],\n  \"properties\": {\n    \"canonical_person_id\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9]+$\",\n      \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n    },\n    \"reason_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified_identifier\",\n        \"manual_review\",\n        \"data_correction\"\n      ]\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"canonical_person_id\": \"2000\",\n  \"reason_code\": \"verified_identifier\"\n}",
@@ -3226,8 +3380,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/performer-profile",
-            "description": "### OMS2 create or update performer profile\n\nСоздаёт или обновляет профиль исполнителя. При создании профиль получает engagement_type_validation_status=pending и стадию PERFORMER_PROFILE. При смене типа оформления подтверждение сбрасывается и создаётся запись аудита. Стадию воронки и счётчик смен клиент передавать не может.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"profile_status\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"profile_status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"active\",\n        \"inactive\"\n      ]\n    },\n    \"engagement_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"gph\",\n        \"self_employed\"\n      ],\n      \"description\": \"Тип оформления исполнителя: договор ГПХ или самозанятость.\"\n    },\n    \"medical_book_status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"none\",\n        \"non_food\",\n        \"food\"\n      ]\n    },\n    \"change_reason\": {\n      \"type\": \"string\",\n      \"maxLength\": 255\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/performer-profile",
+            "description": "### OMS2 create or update performer profile\n\nСоздаёт или обновляет профиль исполнителя. При создании профиль получает engagement_type_validation_status=pending и стадию PERFORMER_PROFILE. При смене типа оформления подтверждение сбрасывается и создаётся запись аудита. Стадию воронки и счётчик смен клиент передавать не может.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"profile_status\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"profile_status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"active\",\n        \"inactive\"\n      ]\n    },\n    \"engagement_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"gph\",\n        \"self_employed\"\n      ],\n      \"description\": \"Тип оформления исполнителя: договор ГПХ или самозанятость.\"\n    },\n    \"medical_book_status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"none\",\n        \"non_food\",\n        \"food\"\n      ]\n    },\n    \"change_reason\": {\n      \"type\": \"string\",\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"profile_status\": \"active\",\n  \"engagement_type\": \"self_employed\",\n  \"medical_book_status\": \"non_food\",\n  \"change_reason\": \"Регистрация исполнителя\"\n}",
@@ -3383,8 +3537,8 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/performer-profile",
-            "description": "### OMS2 get performer profile\n\nВозвращает профиль, периоды работы, адреса, документы и идентификаторы без номеров и значений. Периоды отсортированы по starts_at; адреса — регистрация, приоритетный адрес поиска, остальные по created_at."
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/performer-profile",
+            "description": "### OMS2 get performer profile\n\nВозвращает профиль, периоды работы, адреса, документы и идентификаторы без номеров и значений. Периоды отсортированы по starts_at; адреса — регистрация, приоритетный адрес поиска, остальные по created_at.\n\nAccess: manager, supervisor or administrator. A service token with scope employees is accepted."
           },
           "response": [
             {
@@ -3464,8 +3618,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/performer-profile/engagement-type/verify",
-            "description": "### OMS2 verify or reject performer engagement type\n\nФиксирует решение менеджера по типу оформления. Повтор с тем же решением идемпотентен; повтор с другим решением возвращает 409 engagement_type_already_validated. После решения стадия воронки пересчитывается.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"decision\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified\",\n        \"rejected\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/performer-profile/engagement-type/verify",
+            "description": "### OMS2 verify or reject performer engagement type\n\nФиксирует решение менеджера по типу оформления. Повтор с тем же решением идемпотентен; повтор с другим решением возвращает 409 engagement_type_already_validated. После решения стадия воронки пересчитывается.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"decision\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"decision\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"verified\",\n        \"rejected\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"decision\": \"verified\",\n  \"reason\": \"Договор ГПХ проверен\"\n}",
@@ -3600,8 +3754,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/work-periods",
-            "description": "### OMS2 create performer work period\n\nСоздаёт период работы исполнителя. Тип оформления периода должен совпадать с типом профиля. У персоны не более одного активного периода. После создания стадия воронки пересчитывается.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"starts_at\",\n    \"engagement_type\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"starts_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"engagement_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"gph\",\n        \"self_employed\"\n      ],\n      \"description\": \"Тип оформления исполнителя: договор ГПХ или самозанятость.\"\n    },\n    \"personnel_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/work-periods",
+            "description": "### OMS2 create performer work period\n\nСоздаёт период работы исполнителя. Тип оформления периода должен совпадать с типом профиля. У персоны не более одного активного периода. После создания стадия воронки пересчитывается.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"starts_at\",\n    \"engagement_type\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"starts_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"engagement_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"gph\",\n        \"self_employed\"\n      ],\n      \"description\": \"Тип оформления исполнителя: договор ГПХ или самозанятость.\"\n    },\n    \"personnel_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"starts_at\": \"2026-11-05T00:00:00Z\",\n  \"engagement_type\": \"self_employed\",\n  \"personnel_number\": \"QA-EMP-006\",\n  \"reason\": \"Начало работы\"\n}",
@@ -3749,8 +3903,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/work-periods/{{param}}/terminate",
-            "description": "### OMS2 terminate performer work period\n\nЗавершает период работы. Повтор с теми же значениями идемпотентен; повтор с другими значениями возвращает 409 work_period_conflict. После завершения стадия воронки пересчитывается.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"effective_at\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/work-periods/{{workPeriodId}}/terminate",
+            "description": "### OMS2 terminate performer work period\n\nЗавершает период работы. Повтор с теми же значениями идемпотентен; повтор с другими значениями возвращает 409 work_period_conflict. После завершения стадия воронки пересчитывается.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"effective_at\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"effective_at\": \"2026-12-01T00:00:00Z\",\n  \"reason\": \"Завершение работы\"\n}",
@@ -3882,8 +4036,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/addresses",
-            "description": "### OMS2 add person address\n\nДобавляет адрес регистрации или адрес поиска подработки. У персоны один адрес регистрации. Первый адрес поиска подработки становится приоритетным автоматически. Второй адрес регистрации или второй приоритетный адрес отклоняется с 409.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"address_type\",\n    \"country_code\",\n    \"region\",\n    \"city\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"address_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"registration\",\n        \"work_search\"\n      ]\n    },\n    \"is_primary\": {\n      \"type\": \"boolean\",\n      \"default\": false\n    },\n    \"country_code\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[A-Z]{2}$\"\n    },\n    \"country\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"region\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 250\n    },\n    \"city\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 250\n    },\n    \"street\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"house\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"block\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"flat\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"postal_code\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 32\n    },\n    \"lat\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"minimum\": -90,\n      \"maximum\": 90\n    },\n    \"lon\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"minimum\": -180,\n      \"maximum\": 180\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/addresses",
+            "description": "### OMS2 add person address\n\nДобавляет адрес регистрации или адрес поиска подработки. У персоны один адрес регистрации. Первый адрес поиска подработки становится приоритетным автоматически. Второй адрес регистрации или второй приоритетный адрес отклоняется с 409.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"address_type\",\n    \"country_code\",\n    \"region\",\n    \"city\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"address_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"registration\",\n        \"work_search\"\n      ]\n    },\n    \"is_primary\": {\n      \"type\": \"boolean\",\n      \"default\": false\n    },\n    \"country_code\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[A-Z]{2}$\"\n    },\n    \"country\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"region\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 250\n    },\n    \"city\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 250\n    },\n    \"street\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"house\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"block\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"flat\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"postal_code\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 32\n    },\n    \"lat\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"minimum\": -90,\n      \"maximum\": 90\n    },\n    \"lon\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"minimum\": -180,\n      \"maximum\": 180\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"address_type\": \"work_search\",\n  \"is_primary\": true,\n  \"country_code\": \"RU\",\n  \"region\": \"Москва\",\n  \"city\": \"Москва\",\n  \"street\": \"Тверская\",\n  \"house\": \"17\",\n  \"flat\": \"12\",\n  \"postal_code\": \"125009\",\n  \"lat\": 55.771216,\n  \"lon\": 37.57729\n}",
@@ -4086,8 +4240,8 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/addresses",
-            "description": "### OMS2 list person addresses\n\nВозвращает адреса персоны. Сортировка: адрес регистрации, приоритетный адрес поиска подработки, остальные по created_at."
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/addresses",
+            "description": "### OMS2 list person addresses\n\nВозвращает адреса персоны. Сортировка: адрес регистрации, приоритетный адрес поиска подработки, остальные по created_at.\n\nAccess: manager, supervisor or administrator. A service token with scope employees is accepted."
           },
           "response": [
             {
@@ -4167,8 +4321,8 @@
                 "description": "UUID ключа идемпотентности; повтор с тем же ключом возвращает сохранённый ответ"
               }
             ],
-            "url": "{{oms2_base_url}}/api/v1/people/{{param}}/addresses/{{param}}/set-primary",
-            "description": "### OMS2 set primary work search address\n\nПереключает приоритетный адрес поиска подработки. При is_primary=true приоритет снимается с текущего адреса и устанавливается новому в одной транзакции. Адрес регистрации переключать нельзя.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"is_primary\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"is_primary\": {\n      \"type\": \"boolean\"\n    }\n  }\n}\n```",
+            "url": "{{oms2_base_url}}/api/v1/people/{{personId}}/addresses/{{addressId}}/set-primary",
+            "description": "### OMS2 set primary work search address\n\nПереключает приоритетный адрес поиска подработки. При is_primary=true приоритет снимается с текущего адреса и устанавливается новому в одной транзакции. Адрес регистрации переключать нельзя.\n\nAccess: administrator role only.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"is_primary\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"is_primary\": {\n      \"type\": \"boolean\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"is_primary\": true\n}",
@@ -4529,7 +4683,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms3_base_url}}/api/v1/report-tasks/{{param}}",
+            "url": "{{oms3_base_url}}/api/v1/report-tasks/{{taskId}}",
             "description": "### OMS3 get report task status\n\nReturns the current state of an asynchronous report generation task."
           },
           "response": [
@@ -4593,7 +4747,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms3_base_url}}/api/v1/report-tasks/{{param}}",
+            "url": "{{oms3_base_url}}/api/v1/report-tasks/{{taskId}}",
             "description": "### OMS3 cancel report task\n\nCancels a queued or running report task."
           },
           "response": [
@@ -4664,7 +4818,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms3_base_url}}/api/v1/report-tasks/{{param}}/download",
+            "url": "{{oms3_base_url}}/api/v1/report-tasks/{{taskId}}/download",
             "description": "### OMS3 download report result\n\nReturns a temporary download URL for generic reports or the XLSX file for `reportType=shifts` when the report task is completed."
           },
           "response": [
@@ -4753,8 +4907,8 @@
                 "description": "Operational access marker."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events?status=string&error_code=string&error_type=string&shift_id=string&event_type=operations.shift.status_changed&updated_since=2026-09-20T12:00:00Z&limit=50&cursor=string",
-            "description": "### List problem Kafka events\n\nReturns problem event summaries ordered by `first_failed_at desc, id desc`. The response never contains `payload` or `manual_actions`. Cursor pagination uses the opaque `X-Next-Cursor` response header instead of offset pagination. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "url": "{{oms3_base_url}}/admin/problem-events",
+            "description": "### List problem Kafka events\n\nReturns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -4806,8 +4960,8 @@
                 "description": "Operational access marker."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events/{{param}}",
-            "description": "### Get problem Kafka event\n\nReturns a problem event card with the original Kafka payload and the last 20 manual actions ordered by `requested_at desc`. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "url": "{{oms3_base_url}}/admin/problem-events/{{problemEventId}}",
+            "description": "### Get problem Kafka event\n\nReturns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -4876,8 +5030,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/reprocess",
-            "description": "### Reprocess problem Kafka event\n\nAccepts a manual reprocess action. In a single PostgreSQL transaction the service resets `attempt_count`, clears `next_retry_at`, increments `processing_generation`, writes `problem_event_actions`, `problem_event_outbox` and `audit_outbox`, and returns the updated summary with `status=retry_scheduled` and `manual_action_status=queued`. The API never publishes to RabbitMQ; publication is performed by the OMS-ADMIN-0002 relay. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms3_base_url}}/admin/problem-events/{{problemEventId}}/reprocess",
+            "description": "### Reprocess problem Kafka event\n\nQueues a problem event for manual reprocessing through RabbitMQ. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Первопричина устранена, запустить повторную обработку.\"\n}",
@@ -4893,9 +5047,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -4982,8 +5134,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/ignore",
-            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms3_base_url}}/admin/problem-events/{{problemEventId}}/ignore",
+            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие неактуально после ручного разбора.\"\n}",
@@ -4999,9 +5151,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -5088,8 +5238,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/manual-review",
-            "description": "### Send problem Kafka event to manual review\n\nMoves a problem event to manual review with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms3_base_url}}/admin/problem-events/{{problemEventId}}/manual-review",
+            "description": "### Send problem Kafka event to manual review\n\nMarks a problem event as requiring manual review with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Требуется ручной разбор операционного отдела.\"\n}",
@@ -5105,9 +5255,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -5194,8 +5342,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms3_base_url}}/admin/problem-events/{{param}}/dlq",
-            "description": "### Move problem Kafka event to DLQ\n\nMoves a problem event to DLQ with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms3_base_url}}/admin/problem-events/{{problemEventId}}/dlq",
+            "description": "### Move problem Kafka event to DLQ\n\nMarks a problem event as DLQ with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие признано некорректным после анализа.\"\n}",
@@ -5211,9 +5359,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -5415,7 +5561,12 @@
           "name": "OMS4 queue email notification",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{oms4_base_url}}/notifications/email",
             "description": "### OMS4 queue email notification\n\nEnqueues an email.send command in RabbitMQ. The OMS4 email worker performs SMTP delivery asynchronously with retry and DLQ handling, then publishes notification.email_status events to Kafka.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"to\",\n    \"subject\",\n    \"body\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"to\": {\n      \"type\": \"string\",\n      \"format\": \"email\"\n    },\n    \"subject\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"body\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
@@ -5537,8 +5688,8 @@
                 "description": "Operational access marker."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events?status=string&error_code=string&error_type=string&shift_id=string&event_type=operations.shift.status_changed&updated_since=2026-09-20T12:00:00Z&limit=50&cursor=string",
-            "description": "### List problem Kafka events\n\nReturns problem event summaries ordered by `first_failed_at desc, id desc`. The response never contains `payload` or `manual_actions`. Cursor pagination uses the opaque `X-Next-Cursor` response header instead of offset pagination. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "url": "{{oms4_base_url}}/admin/problem-events",
+            "description": "### List problem Kafka events\n\nReturns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -5590,8 +5741,8 @@
                 "description": "Operational access marker."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events/{{param}}",
-            "description": "### Get problem Kafka event\n\nReturns a problem event card with the original Kafka payload and the last 20 manual actions ordered by `requested_at desc`. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
+            "url": "{{oms4_base_url}}/admin/problem-events/{{problemEventId}}",
+            "description": "### Get problem Kafka event\n\nReturns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`."
           },
           "response": [
             {
@@ -5660,8 +5811,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/reprocess",
-            "description": "### Reprocess problem Kafka event\n\nAccepts a manual reprocess action. In a single PostgreSQL transaction the service resets `attempt_count`, clears `next_retry_at`, increments `processing_generation`, writes `problem_event_actions`, `problem_event_outbox` and `audit_outbox`, and returns the updated summary with `status=retry_scheduled` and `manual_action_status=queued`. The API never publishes to RabbitMQ; publication is performed by the OMS-ADMIN-0002 relay. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms4_base_url}}/admin/problem-events/{{problemEventId}}/reprocess",
+            "description": "### Reprocess problem Kafka event\n\nQueues a problem event for manual reprocessing through RabbitMQ. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Первопричина устранена, запустить повторную обработку.\"\n}",
@@ -5677,9 +5828,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -5766,8 +5915,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/ignore",
-            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms4_base_url}}/admin/problem-events/{{problemEventId}}/ignore",
+            "description": "### Ignore problem Kafka event\n\nMarks a problem event as ignored with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие неактуально после ручного разбора.\"\n}",
@@ -5783,9 +5932,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -5872,8 +6019,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/manual-review",
-            "description": "### Send problem Kafka event to manual review\n\nMoves a problem event to manual review with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms4_base_url}}/admin/problem-events/{{problemEventId}}/manual-review",
+            "description": "### Send problem Kafka event to manual review\n\nMarks a problem event as requiring manual review with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Требуется ручной разбор операционного отдела.\"\n}",
@@ -5889,9 +6036,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -5978,8 +6123,8 @@
                 "description": "Optional W3C trace context. The service stores its trace-id in problem_event_actions and audit events. A missing or malformed header causes a generated 32 hex character trace-id."
               }
             ],
-            "url": "{{oms4_base_url}}/admin/problem-events/{{param}}/dlq",
-            "description": "### Move problem Kafka event to DLQ\n\nMoves a problem event to DLQ with a mandatory comment and records the action and audit event in one transaction. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 1000,\n      \"description\": \"Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required.\"\n    }\n  }\n}\n```",
+            "url": "{{oms4_base_url}}/admin/problem-events/{{problemEventId}}/dlq",
+            "description": "### Move problem Kafka event to DLQ\n\nMarks a problem event as DLQ with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"comment\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"comment\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"comment\": \"Событие признано некорректным после анализа.\"\n}",
@@ -5995,9 +6140,7 @@
                     "properties": {
                       "comment": {
                         "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Mandatory operator comment. Surrounding whitespace is stripped; a whitespace-only value is rejected with 422 comment_required."
+                        "minLength": 1
                       }
                     }
                   }
@@ -6437,18 +6580,6 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "403 Forbidden",
-              "status": "Forbidden",
-              "code": 403,
-              "header": [
-                {
-                  "key": "Content-Type",
-                  "value": "application/json"
-                }
-              ],
-              "body": "{\n  \"detail\": \"string\"\n}"
-            },
-            {
               "name": "500 Internal server error",
               "status": "Internal server error",
               "code": 500,
@@ -6472,7 +6603,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/users/{{param}}/role-assignments",
+            "url": "{{oms1_base_url}}/admin/users/{{userId}}/role-assignments",
             "description": "### OMS1 assign access role to user\n\nДоступно только пользователю с активной ролью administrator. Для manager, supervisor и administrator обязательны operator_employment_period_id и operator_position_assignment_id, для external_user — membership_id. organization_id в запросе запрещён и вычисляется из членства. Повторное активное назначение той же роли в том же контексте отклоняется 409. Выдача роли увеличивает auth_version учётной записи.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"role_code\",\n    \"valid_from\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"role_code\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"manager\",\n        \"supervisor\",\n        \"administrator\",\n        \"external_user\"\n      ]\n    },\n    \"operator_employment_period_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"uuid\"\n    },\n    \"operator_position_assignment_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"uuid\"\n    },\n    \"membership_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"uuid\"\n    },\n    \"valid_from\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -6619,7 +6750,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/role-assignments/{{param}}/revoke",
+            "url": "{{oms1_base_url}}/admin/role-assignments/{{assignmentId}}/revoke",
             "description": "### OMS1 revoke access role assignment\n\nМягкий отзыв назначения с сохранением истории. Запрещён отзыв последнего активного назначения administrator (409 last_administrator). Отзыв увеличивает auth_version, поэтому ранее выданные токены перестают проходить /auth/verify.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"effective_at\",\n    \"reason\"\n  ],\n  \"properties\": {\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -6734,7 +6865,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/users/{{param}}/operator-employment-periods",
+            "url": "{{oms1_base_url}}/admin/users/{{userId}}/operator-employment-periods",
             "description": "### OMS1 create operator employment period\n\nСоздаёт период найма оператора и назначение на должность. У пользователя не более одного активного периода. Период и назначение принадлежат учётной записи из пути. Доступно только администратору. Успешный вызов увеличивает auth_version учётной записи.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"starts_at\",\n    \"position_code\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"starts_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"position_code\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 64\n    },\n    \"personnel_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"maxLength\": 250\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -6875,7 +7006,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/operator-employment-periods/{{param}}/terminate",
+            "url": "{{oms1_base_url}}/admin/operator-employment-periods/{{periodId}}/terminate",
             "description": "### OMS1 terminate operator employment period\n\nЗавершает период найма и активное назначение на должность, отзывает роли, привязанные к периоду, и увеличивает auth_version пользователя один раз. Повтор с теми же значениями идемпотентен; повтор с другими значениями возвращает 409 operator_employment_period_conflict.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"effective_at\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -7003,7 +7134,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/users/{{param}}/external-memberships",
+            "url": "{{oms1_base_url}}/admin/users/{{userId}}/external-memberships",
             "description": "### OMS1 create external organization membership\n\nСоздаёт членство пользователя во внешней организации. organization_id ссылается на clients OMS5 логически и не проверяется запросом в OMS5. У пользователя не более одного активного членства в одной организации.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"organization_id\",\n    \"valid_from\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"organization_id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"valid_from\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"valid_to\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"format\": \"date-time\"\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -7137,7 +7268,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/external-memberships/{{param}}/revoke",
+            "url": "{{oms1_base_url}}/admin/external-memberships/{{membershipId}}/revoke",
             "description": "### OMS1 revoke external organization membership\n\nОтзывает внешнее членство, отзывает активные роли external_user этого членства и увеличивает auth_version пользователя. Другие роли пользователя не затрагиваются. Повтор идемпотентен.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"effective_at\",\n    \"reason\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"effective_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"reason\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 255\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -7265,7 +7396,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{oms1_base_url}}/admin/users/{{param}}/performer-link",
+            "url": "{{oms1_base_url}}/admin/users/{{userId}}/performer-link",
             "description": "### OMS1 link user account to OMS2 performer\n\nСвязывает учётную запись с персоной исполнителя OMS2 или снимает связь при person_id=null. Один person_id не может быть связан с двумя активными учётными записями. Изменение увеличивает auth_version.\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"person_id\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"person_id\": {\n      \"oneOf\": [\n        {\n          \"type\": \"string\",\n          \"pattern\": \"^[0-9]+$\",\n          \"description\": \"Стабильный person_id OMS2: BIGINT в БД-источнике, десятичная строка в JSON, JWT и Kafka.\"\n        },\n        {\n          \"type\": \"null\"\n        }\n      ]\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
@@ -7415,6 +7546,78 @@
     },
     {
       "key": "service_token",
+      "value": ""
+    },
+    {
+      "key": "oms2_service_secret",
+      "value": ""
+    },
+    {
+      "key": "oms5_internal_service_secret",
+      "value": ""
+    },
+    {
+      "key": "employee_id",
+      "value": ""
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    },
+    {
+      "key": "problemEventId",
+      "value": ""
+    },
+    {
+      "key": "personId",
+      "value": ""
+    },
+    {
+      "key": "performerId",
+      "value": ""
+    },
+    {
+      "key": "shiftId",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "assignmentId",
+      "value": ""
+    },
+    {
+      "key": "periodId",
+      "value": ""
+    },
+    {
+      "key": "membershipId",
+      "value": ""
+    },
+    {
+      "key": "workPeriodId",
+      "value": ""
+    },
+    {
+      "key": "addressId",
+      "value": ""
+    },
+    {
+      "key": "documentId",
+      "value": ""
+    },
+    {
+      "key": "identifierId",
+      "value": ""
+    },
+    {
+      "key": "duplicatePersonId",
       "value": ""
     }
   ]
