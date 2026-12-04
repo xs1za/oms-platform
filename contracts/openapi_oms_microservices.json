@@ -2,29 +2,13 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OMS Microservices OpenAPI",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "description": "OpenAPI contract with request body JSON Schemas for OMS1-OMS5. Import this file into Postman as an API/schema source to populate the Body Schema panel."
   },
   "servers": [
     {
-      "url": "http://oms.local/oms1",
-      "description": "OMS1 Auth Service"
-    },
-    {
-      "url": "http://oms.local/oms2",
-      "description": "OMS2 Employee Service"
-    },
-    {
-      "url": "http://oms.local/oms3",
-      "description": "OMS3 Report Service"
-    },
-    {
-      "url": "http://oms.local/oms4",
-      "description": "OMS4 Notification Service"
-    },
-    {
-      "url": "http://oms.local/oms5",
-      "description": "OMS5 Operations Service"
+      "url": "http://oms.local",
+      "description": "OMS API Gateway"
     }
   ],
   "paths": {
@@ -32,7 +16,7 @@
       "get": {
         "operationId": "commonHealth",
         "summary": "Health check",
-        "description": "Basic service health endpoint. Select the required service server in Swagger UI before executing.",
+        "description": "Basic service health endpoint. The endpoint is served through the public gateway.",
         "responses": {
           "200": {
             "description": "Service is alive",
@@ -47,14 +31,17 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "x-postman-services": [
+          "OMS1 Auth Service"
+        ]
       }
     },
     "/health/live": {
       "get": {
         "operationId": "commonLiveness",
         "summary": "Liveness probe",
-        "description": "Checks that the application process is alive. Select the required service server in Swagger UI before executing.",
+        "description": "Checks that the application process is alive. The endpoint is served through the public gateway.",
         "responses": {
           "200": {
             "description": "Application process is alive",
@@ -69,14 +56,17 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "x-postman-services": [
+          "OMS1 Auth Service"
+        ]
       }
     },
     "/health/ready": {
       "get": {
         "operationId": "commonReadiness",
         "summary": "Readiness probe",
-        "description": "Checks service dependencies such as Kafka or database. Select the required service server in Swagger UI before executing.",
+        "description": "Checks service dependencies such as Kafka or database. The endpoint is served through the public gateway.",
         "responses": {
           "200": {
             "description": "Service is ready",
@@ -101,7 +91,10 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "x-postman-services": [
+          "OMS1 Auth Service"
+        ]
       }
     },
     "/health/": {
@@ -110,29 +103,7 @@
         "summary": "Health check with trailing slash",
         "description": "Service health endpoint with trailing slash for services that expose slash-terminated health URLs.",
         "x-postman-services": [
-          "OMS1 Auth Service",
-          "OMS2 Employee Service",
-          "OMS3 Report Service",
-          "OMS4 Notification Service",
-          "OMS5 Operations Service"
-        ],
-        "servers": [
-          {
-            "url": "http://oms.local/oms2",
-            "description": "OMS2 Employee Service"
-          },
-          {
-            "url": "http://oms.local/oms3",
-            "description": "OMS3 Report Service"
-          },
-          {
-            "url": "http://oms.local/oms4",
-            "description": "OMS4 Notification Service"
-          },
-          {
-            "url": "http://oms.local/oms5",
-            "description": "OMS5 Operations Service"
-          }
+          "OMS1 Auth Service"
         ],
         "responses": {
           "200": {
@@ -157,29 +128,7 @@
         "summary": "Liveness probe with trailing slash",
         "description": "Service liveness endpoint with trailing slash for services that expose slash-terminated health URLs.",
         "x-postman-services": [
-          "OMS1 Auth Service",
-          "OMS2 Employee Service",
-          "OMS3 Report Service",
-          "OMS4 Notification Service",
-          "OMS5 Operations Service"
-        ],
-        "servers": [
-          {
-            "url": "http://oms.local/oms2",
-            "description": "OMS2 Employee Service"
-          },
-          {
-            "url": "http://oms.local/oms3",
-            "description": "OMS3 Report Service"
-          },
-          {
-            "url": "http://oms.local/oms4",
-            "description": "OMS4 Notification Service"
-          },
-          {
-            "url": "http://oms.local/oms5",
-            "description": "OMS5 Operations Service"
-          }
+          "OMS1 Auth Service"
         ],
         "responses": {
           "200": {
@@ -204,29 +153,7 @@
         "summary": "Readiness probe with trailing slash",
         "description": "Service readiness endpoint with trailing slash for services that expose slash-terminated health URLs.",
         "x-postman-services": [
-          "OMS1 Auth Service",
-          "OMS2 Employee Service",
-          "OMS3 Report Service",
-          "OMS4 Notification Service",
-          "OMS5 Operations Service"
-        ],
-        "servers": [
-          {
-            "url": "http://oms.local/oms2",
-            "description": "OMS2 Employee Service"
-          },
-          {
-            "url": "http://oms.local/oms3",
-            "description": "OMS3 Report Service"
-          },
-          {
-            "url": "http://oms.local/oms4",
-            "description": "OMS4 Notification Service"
-          },
-          {
-            "url": "http://oms.local/oms5",
-            "description": "OMS5 Operations Service"
-          }
+          "OMS1 Auth Service"
         ],
         "responses": {
           "200": {
@@ -255,7 +182,7 @@
         }
       }
     },
-    "/auth/token": {
+    "/v1/auth/token": {
       "post": {
         "operationId": "oms1UserToken",
         "summary": "OMS1 user token (username or verified phone)",
@@ -297,7 +224,7 @@
         "description": "Принимает username или подтверждённый телефон в формате E.164. Пароль проверяется у найденной канонической учётной записи. JWT сохраняет прежние sub и scopes и добавляет person_id, roles, auth_version и organization_id."
       }
     },
-    "/auth/service-token": {
+    "/v1/auth/service-token": {
       "post": {
         "operationId": "oms1ServiceToken",
         "summary": "OMS1 service token",
@@ -338,7 +265,7 @@
         }
       }
     },
-    "/auth/verify": {
+    "/v1/auth/verify": {
       "get": {
         "operationId": "oms1VerifyToken",
         "summary": "OMS1 verify JWT token",
@@ -375,160 +302,7 @@
         "description": "Проверяет JWT и состояние доступа в БД. Для human user возвращает user_id, person_id, display_name, roles, organization_id и auth_version; токен со старым auth_version, неактивной учётной записью или отозванной ролью отклоняется с 401 token_revoked. Для type=service пользовательские поля отсутствуют."
       }
     },
-    "/api/employees/": {
-      "get": {
-        "operationId": "oms2ListEmployees",
-        "summary": "OMS2 list employees",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Employees list",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmployeeList"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "x-required-roles": [
-          "manager",
-          "supervisor",
-          "administrator"
-        ],
-        "x-allowed-service-scopes": [
-          "employees"
-        ],
-        "description": "\n\nAccess: manager, supervisor or administrator. A service token with scope employees is accepted."
-      },
-      "post": {
-        "operationId": "oms2CreateEmployee",
-        "summary": "OMS2 create employee",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmployeeCreate"
-              },
-              "example": {
-                "surname": "Иванов",
-                "firstname": "Иван",
-                "patronymic": "Иванович",
-                "personnel_number": "EMP-0001",
-                "gender": "M"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Employee created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Employee"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        },
-        "x-required-roles": [
-          "administrator"
-        ],
-        "description": "\n\nAccess: administrator role only.\n\nLegacy compatibility endpoint. It creates a Person and ignores personnel_number. Use POST /api/v1/people for new integrations.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/employees/{employee_id}/": {
-      "get": {
-        "operationId": "oms2GetEmployeeById",
-        "summary": "OMS2 get employee by ID",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "employee_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Employee",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Employee"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        },
-        "x-required-roles": [
-          "manager",
-          "supervisor",
-          "administrator"
-        ],
-        "x-allowed-service-scopes": [
-          "employees"
-        ],
-        "description": "\n\nAccess: manager, supervisor or administrator. A service token with scope employees is accepted."
-      }
-    },
-    "/api/v1/report-tasks": {
+    "/v1/report-tasks": {
       "post": {
         "operationId": "oms3StartReportTask",
         "summary": "OMS3 start async report generation",
@@ -606,7 +380,7 @@
         ]
       }
     },
-    "/api/v1/report-tasks/{taskId}": {
+    "/v1/report-tasks/{taskId}": {
       "get": {
         "operationId": "oms3GetReportTaskStatus",
         "summary": "OMS3 get report task status",
@@ -696,7 +470,7 @@
         }
       }
     },
-    "/api/v1/report-tasks/{taskId}/download": {
+    "/v1/report-tasks/{taskId}/download": {
       "get": {
         "operationId": "oms3DownloadReport",
         "summary": "OMS3 download report result",
@@ -752,7 +526,7 @@
         }
       }
     },
-    "/notifications/email": {
+    "/v1/notifications/email": {
       "post": {
         "operationId": "oms4SendEmailNotification",
         "summary": "OMS4 queue email notification",
@@ -813,13 +587,97 @@
         ]
       }
     },
-    "/admin/problem-events": {
+    "/v1/admin/problem-events": {
       "get": {
         "operationId": "adminListProblemEvents",
         "summary": "List problem Kafka events",
-        "description": "Returns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.",
+        "description": "Returns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS3. Requires `X-Operational-Role: operations`.",
         "x-postman-services": [
-          "OMS3 Report Service",
+          "OMS3 Report Service"
+        ],
+        "parameters": [
+          {
+            "name": "X-Operational-Role",
+            "in": "header",
+            "required": true,
+            "description": "Operational access marker.",
+            "schema": {
+              "type": "string",
+              "const": "operations",
+              "default": "operations"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProblemEventStatus"
+            }
+          },
+          {
+            "name": "error_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProblemEventErrorType"
+            }
+          },
+          {
+            "name": "shift_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "operations.shift.status_changed"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Problem events list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProblemEvent"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/notifications/admin/problem-events": {
+      "get": {
+        "operationId": "oms4AdminListProblemEvents",
+        "summary": "List problem Kafka events",
+        "description": "Returns problem events created by Kafka consumers for operational analysis and reprocessing. Available in OMS4. Requires `X-Operational-Role: operations`.",
+        "x-postman-services": [
           "OMS4 Notification Service"
         ],
         "parameters": [
@@ -899,13 +757,65 @@
         }
       }
     },
-    "/admin/problem-events/{problemEventId}": {
+    "/v1/admin/problem-events/{problemEventId}": {
       "get": {
         "operationId": "adminGetProblemEvent",
         "summary": "Get problem Kafka event",
-        "description": "Returns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.",
+        "description": "Returns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS3. Requires `X-Operational-Role: operations`.",
         "x-postman-services": [
-          "OMS3 Report Service",
+          "OMS3 Report Service"
+        ],
+        "parameters": [
+          {
+            "name": "X-Operational-Role",
+            "in": "header",
+            "required": true,
+            "description": "Operational access marker.",
+            "schema": {
+              "type": "string",
+              "const": "operations",
+              "default": "operations"
+            }
+          },
+          {
+            "name": "problemEventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Problem event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemEvent"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/notifications/admin/problem-events/{problemEventId}": {
+      "get": {
+        "operationId": "oms4AdminGetProblemEvent",
+        "summary": "Get problem Kafka event",
+        "description": "Returns a problem event card with original payload, Kafka metadata, error details and manual action audit. Available in OMS4. Requires `X-Operational-Role: operations`.",
+        "x-postman-services": [
           "OMS4 Notification Service"
         ],
         "parameters": [
@@ -953,13 +863,81 @@
         }
       }
     },
-    "/admin/problem-events/{problemEventId}/reprocess": {
+    "/v1/admin/problem-events/{problemEventId}/reprocess": {
       "post": {
         "operationId": "adminReprocessProblemEvent",
         "summary": "Reprocess problem Kafka event",
-        "description": "Queues a problem event for manual reprocessing through RabbitMQ. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.",
+        "description": "Queues a problem event for manual reprocessing through RabbitMQ. Available in OMS3. Requires `X-Operational-Role: operations`.",
         "x-postman-services": [
-          "OMS3 Report Service",
+          "OMS3 Report Service"
+        ],
+        "parameters": [
+          {
+            "name": "X-Operational-Role",
+            "in": "header",
+            "required": true,
+            "description": "Operational access marker.",
+            "schema": {
+              "type": "string",
+              "const": "operations",
+              "default": "operations"
+            }
+          },
+          {
+            "name": "problemEventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualProblemEventAction"
+              },
+              "example": {
+                "comment": "Первопричина устранена, запустить повторную обработку."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Problem event queued for reprocessing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemEvent"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/notifications/admin/problem-events/{problemEventId}/reprocess": {
+      "post": {
+        "operationId": "oms4AdminReprocessProblemEvent",
+        "summary": "Reprocess problem Kafka event",
+        "description": "Queues a problem event for manual reprocessing through RabbitMQ. Available in OMS4. Requires `X-Operational-Role: operations`.",
+        "x-postman-services": [
           "OMS4 Notification Service"
         ],
         "parameters": [
@@ -1023,13 +1001,81 @@
         }
       }
     },
-    "/admin/problem-events/{problemEventId}/ignore": {
+    "/v1/admin/problem-events/{problemEventId}/ignore": {
       "post": {
         "operationId": "adminIgnoreProblemEvent",
         "summary": "Ignore problem Kafka event",
-        "description": "Marks a problem event as ignored with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.",
+        "description": "Marks a problem event as ignored with a mandatory comment. Available in OMS3. Requires `X-Operational-Role: operations`.",
         "x-postman-services": [
-          "OMS3 Report Service",
+          "OMS3 Report Service"
+        ],
+        "parameters": [
+          {
+            "name": "X-Operational-Role",
+            "in": "header",
+            "required": true,
+            "description": "Operational access marker.",
+            "schema": {
+              "type": "string",
+              "const": "operations",
+              "default": "operations"
+            }
+          },
+          {
+            "name": "problemEventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualProblemEventAction"
+              },
+              "example": {
+                "comment": "Событие неактуально после ручного разбора."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Problem event ignored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemEvent"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/notifications/admin/problem-events/{problemEventId}/ignore": {
+      "post": {
+        "operationId": "oms4AdminIgnoreProblemEvent",
+        "summary": "Ignore problem Kafka event",
+        "description": "Marks a problem event as ignored with a mandatory comment. Available in OMS4. Requires `X-Operational-Role: operations`.",
+        "x-postman-services": [
           "OMS4 Notification Service"
         ],
         "parameters": [
@@ -1093,13 +1139,81 @@
         }
       }
     },
-    "/admin/problem-events/{problemEventId}/manual-review": {
+    "/v1/admin/problem-events/{problemEventId}/manual-review": {
       "post": {
         "operationId": "adminManualReviewProblemEvent",
         "summary": "Send problem Kafka event to manual review",
-        "description": "Marks a problem event as requiring manual review with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.",
+        "description": "Marks a problem event as requiring manual review with a mandatory comment. Available in OMS3. Requires `X-Operational-Role: operations`.",
         "x-postman-services": [
-          "OMS3 Report Service",
+          "OMS3 Report Service"
+        ],
+        "parameters": [
+          {
+            "name": "X-Operational-Role",
+            "in": "header",
+            "required": true,
+            "description": "Operational access marker.",
+            "schema": {
+              "type": "string",
+              "const": "operations",
+              "default": "operations"
+            }
+          },
+          {
+            "name": "problemEventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualProblemEventAction"
+              },
+              "example": {
+                "comment": "Требуется ручной разбор операционного отдела."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Problem event moved to manual review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemEvent"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/notifications/admin/problem-events/{problemEventId}/manual-review": {
+      "post": {
+        "operationId": "oms4AdminManualReviewProblemEvent",
+        "summary": "Send problem Kafka event to manual review",
+        "description": "Marks a problem event as requiring manual review with a mandatory comment. Available in OMS4. Requires `X-Operational-Role: operations`.",
+        "x-postman-services": [
           "OMS4 Notification Service"
         ],
         "parameters": [
@@ -1163,13 +1277,81 @@
         }
       }
     },
-    "/admin/problem-events/{problemEventId}/dlq": {
+    "/v1/admin/problem-events/{problemEventId}/dlq": {
       "post": {
         "operationId": "adminDlqProblemEvent",
         "summary": "Move problem Kafka event to DLQ",
-        "description": "Marks a problem event as DLQ with a mandatory comment. Available in OMS3 and OMS4. Requires `X-Operational-Role: operations`.",
+        "description": "Marks a problem event as DLQ with a mandatory comment. Available in OMS3. Requires `X-Operational-Role: operations`.",
         "x-postman-services": [
-          "OMS3 Report Service",
+          "OMS3 Report Service"
+        ],
+        "parameters": [
+          {
+            "name": "X-Operational-Role",
+            "in": "header",
+            "required": true,
+            "description": "Operational access marker.",
+            "schema": {
+              "type": "string",
+              "const": "operations",
+              "default": "operations"
+            }
+          },
+          {
+            "name": "problemEventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualProblemEventAction"
+              },
+              "example": {
+                "comment": "Событие признано некорректным после анализа."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Problem event moved to DLQ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemEvent"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/notifications/admin/problem-events/{problemEventId}/dlq": {
+      "post": {
+        "operationId": "oms4AdminDlqProblemEvent",
+        "summary": "Move problem Kafka event to DLQ",
+        "description": "Marks a problem event as DLQ with a mandatory comment. Available in OMS4. Requires `X-Operational-Role: operations`.",
+        "x-postman-services": [
           "OMS4 Notification Service"
         ],
         "parameters": [
@@ -1233,7 +1415,7 @@
         }
       }
     },
-    "/clients": {
+    "/v1/clients": {
       "post": {
         "operationId": "oms5CreateClient",
         "summary": "OMS5 create client node",
@@ -1298,7 +1480,7 @@
         ]
       }
     },
-    "/shifts": {
+    "/v1/shifts": {
       "post": {
         "operationId": "oms5CreateShift",
         "summary": "OMS5 create shift",
@@ -1367,11 +1549,11 @@
         ]
       }
     },
-    "/performers/by-person/{personId}": {
+    "/v1/performers/by-person/{personId}": {
       "get": {
         "operationId": "oms5GetPerformerByPerson",
         "summary": "OMS5 get performer projection by person_id",
-        "description": "Внутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профили не возвращаются: поиск идёт по merged_into_performer_id IS NULL.",
+        "description": "Внутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /v1/performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профили не возвращаются: поиск идёт по merged_into_performer_id IS NULL.",
         "security": [
           {
             "serviceTokenAuth": []
@@ -1472,11 +1654,11 @@
         }
       }
     },
-    "/performers/{performerId}": {
+    "/v1/performers/{performerId}": {
       "get": {
         "operationId": "oms5GetPerformer",
         "summary": "OMS5 get performer projection by performer_id",
-        "description": "Внутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профиль возвращается с заполненным merged_into_performer_id.",
+        "description": "Внутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /v1/performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профиль возвращается с заполненным merged_into_performer_id.",
         "security": [
           {
             "serviceTokenAuth": []
@@ -1578,7 +1760,7 @@
         }
       }
     },
-    "/performers/sync": {
+    "/v1/performers/sync": {
       "post": {
         "operationId": "oms5SyncPerformer",
         "summary": "OMS5 sync performer projection from OMS2",
@@ -1634,16 +1816,6 @@
               }
             }
           },
-          "409": {
-            "description": "Конфликт person_id и legacy employee_id (person_id_conflict)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -1651,10 +1823,10 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         },
-        "description": "Внутренний reconciliation endpoint. Требует service token OMS2 в заголовке X-Service-Token. Принимает стабильный person_id (десятичная строка BIGINT) и source_version. Повтор той же или более старой версии не меняет проекцию. Legacy employee_id поддерживается только на время развёртывания: при расхождении с person_id возвращается 409 person_id_conflict."
+        "description": "Внутренний reconciliation endpoint. Требует service token OMS2 в заголовке X-Service-Token. Принимает стабильный person_id (десятичная строка BIGINT) и source_version. Повтор той же или более старой версии не меняет проекцию."
       }
     },
-    "/shifts/{shiftId}/transition": {
+    "/v1/shifts/{shiftId}/transition": {
       "post": {
         "operationId": "oms5TransitionShift",
         "summary": "OMS5 transition shift status",
@@ -1725,7 +1897,7 @@
         ]
       }
     },
-    "/shifts/{shiftId}/history": {
+    "/v1/shifts/{shiftId}/history": {
       "get": {
         "operationId": "oms5GetShiftHistory",
         "summary": "OMS5 get shift status history",
@@ -1763,7 +1935,7 @@
         }
       }
     },
-    "/shifts/{shiftId}/offer-campaigns": {
+    "/v1/shifts/{shiftId}/offer-campaigns": {
       "post": {
         "operationId": "oms5CreateOfferCampaign",
         "summary": "OMS5 create shift offer campaign",
@@ -1844,7 +2016,7 @@
         ]
       }
     },
-    "/public/shift-offers/{token}": {
+    "/v1/public/shift-offers/{token}": {
       "get": {
         "operationId": "oms5GetPublicShiftOffer",
         "summary": "OMS5 get public shift offer",
@@ -1879,7 +2051,7 @@
         }
       }
     },
-    "/public/shift-offers/{token}/viewed": {
+    "/v1/public/shift-offers/{token}/viewed": {
       "post": {
         "operationId": "oms5MarkShiftOfferViewed",
         "summary": "OMS5 mark public shift offer viewed",
@@ -1914,7 +2086,7 @@
         }
       }
     },
-    "/public/shift-offers/{token}/accept": {
+    "/v1/public/shift-offers/{token}/accept": {
       "post": {
         "operationId": "oms5AcceptShiftOffer",
         "summary": "OMS5 accept public shift offer",
@@ -1970,7 +2142,7 @@
         }
       }
     },
-    "/public/shift-offers/{token}/decline": {
+    "/v1/public/shift-offers/{token}/decline": {
       "post": {
         "operationId": "oms5DeclineShiftOffer",
         "summary": "OMS5 decline public shift offer",
@@ -2005,7 +2177,7 @@
         }
       }
     },
-    "/internal/shifts/auto-close-unfilled": {
+    "/v1/internal/shifts/auto-close-unfilled": {
       "post": {
         "operationId": "oms5AutoCloseUnfilledShifts",
         "summary": "OMS5 auto close unfilled shifts after reporting period",
@@ -2034,7 +2206,7 @@
         ]
       }
     },
-    "/internal/shifts": {
+    "/v1/internal/shifts": {
       "get": {
         "operationId": "oms5ListInternalShifts",
         "summary": "OMS5 list shifts by starts_at for internal reports",
@@ -2093,7 +2265,7 @@
         ]
       }
     },
-    "/timesheets": {
+    "/v1/timesheets": {
       "post": {
         "operationId": "oms5CreateTimesheet",
         "summary": "OMS5 create timesheet",
@@ -2152,7 +2324,7 @@
         ]
       }
     },
-    "/operations/summary": {
+    "/v1/operations/summary": {
       "get": {
         "operationId": "oms5OperationsSummary",
         "summary": "OMS5 operations summary",
@@ -2189,7 +2361,7 @@
         ]
       }
     },
-    "/admin/users/{userId}/role-assignments": {
+    "/v1/admin/users/{userId}/role-assignments": {
       "post": {
         "operationId": "oms1CreateRoleAssignment",
         "summary": "OMS1 assign access role to user",
@@ -2297,11 +2469,11 @@
         }
       }
     },
-    "/admin/role-assignments/{assignmentId}/revoke": {
+    "/v1/admin/role-assignments/{assignmentId}/revoke": {
       "post": {
         "operationId": "oms1RevokeRoleAssignment",
         "summary": "OMS1 revoke access role assignment",
-        "description": "Мягкий отзыв назначения с сохранением истории. Запрещён отзыв последнего активного назначения administrator (409 last_administrator). Отзыв увеличивает auth_version, поэтому ранее выданные токены перестают проходить /auth/verify.",
+        "description": "Мягкий отзыв назначения с сохранением истории. Запрещён отзыв последнего активного назначения administrator (409 last_administrator). Отзыв увеличивает auth_version, поэтому ранее выданные токены перестают проходить /v1/auth/verify.",
         "security": [
           {
             "bearerAuth": []
@@ -2383,7 +2555,7 @@
         }
       }
     },
-    "/admin/users/{userId}/operator-employment-periods": {
+    "/v1/admin/users/{userId}/operator-employment-periods": {
       "post": {
         "operationId": "oms1CreateOperatorEmploymentPeriod",
         "summary": "OMS1 create operator employment period",
@@ -2497,7 +2669,7 @@
         }
       }
     },
-    "/admin/operator-employment-periods/{periodId}/terminate": {
+    "/v1/admin/operator-employment-periods/{periodId}/terminate": {
       "post": {
         "operationId": "oms1TerminateOperatorEmploymentPeriod",
         "summary": "OMS1 terminate operator employment period",
@@ -2599,7 +2771,7 @@
         }
       }
     },
-    "/admin/users/{userId}/external-memberships": {
+    "/v1/admin/users/{userId}/external-memberships": {
       "post": {
         "operationId": "oms1CreateExternalMembership",
         "summary": "OMS1 create external organization membership",
@@ -2704,7 +2876,7 @@
         }
       }
     },
-    "/admin/external-memberships/{membershipId}/revoke": {
+    "/v1/admin/external-memberships/{membershipId}/revoke": {
       "post": {
         "operationId": "oms1RevokeExternalMembership",
         "summary": "OMS1 revoke external organization membership",
@@ -2806,7 +2978,7 @@
         }
       }
     },
-    "/admin/users/{userId}/performer-link": {
+    "/v1/admin/users/{userId}/performer-link": {
       "put": {
         "operationId": "oms1SetPerformerLink",
         "summary": "OMS1 link user account to OMS2 performer",
@@ -2905,7 +3077,7 @@
         }
       }
     },
-    "/api/v1/people": {
+    "/v1/people": {
       "post": {
         "operationId": "oms2CreatePerson",
         "summary": "OMS2 create canonical Person",
@@ -2979,7 +3151,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/performer-profile": {
+    "/v1/people/{personId}/performer-profile": {
       "put": {
         "operationId": "oms2UpsertPerformerProfile",
         "summary": "OMS2 create or update performer profile",
@@ -3225,7 +3397,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/performer-profile/engagement-type/verify": {
+    "/v1/people/{personId}/performer-profile/engagement-type/verify": {
       "post": {
         "operationId": "oms2VerifyEngagementType",
         "summary": "OMS2 verify or reject performer engagement type",
@@ -3343,7 +3515,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/work-periods": {
+    "/v1/people/{personId}/work-periods": {
       "post": {
         "operationId": "oms2CreatePerformerWorkPeriod",
         "summary": "OMS2 create performer work period",
@@ -3464,7 +3636,7 @@
         ]
       }
     },
-    "/api/v1/work-periods/{workPeriodId}/terminate": {
+    "/v1/work-periods/{workPeriodId}/terminate": {
       "post": {
         "operationId": "oms2TerminatePerformerWorkPeriod",
         "summary": "OMS2 terminate performer work period",
@@ -3579,7 +3751,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/addresses": {
+    "/v1/people/{personId}/addresses": {
       "post": {
         "operationId": "oms2CreatePersonAddress",
         "summary": "OMS2 add person address",
@@ -3792,7 +3964,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/addresses/{addressId}/set-primary": {
+    "/v1/people/{personId}/addresses/{addressId}/set-primary": {
       "post": {
         "operationId": "oms2SetPrimaryPersonAddress",
         "summary": "OMS2 set primary work search address",
@@ -3921,7 +4093,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/documents": {
+    "/v1/people/{personId}/documents": {
       "post": {
         "operationId": "oms2CreatePersonDocument",
         "summary": "OMS2 add person document",
@@ -4002,7 +4174,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/documents/{documentId}/verify": {
+    "/v1/people/{personId}/documents/{documentId}/verify": {
       "post": {
         "operationId": "oms2VerifyPersonDocument",
         "summary": "OMS2 verify person document",
@@ -4107,7 +4279,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/documents/{documentId}/replace": {
+    "/v1/people/{personId}/documents/{documentId}/replace": {
       "post": {
         "operationId": "oms2ReplacePersonDocument",
         "summary": "OMS2 replace passport",
@@ -4213,7 +4385,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/identifiers": {
+    "/v1/people/{personId}/identifiers": {
       "post": {
         "operationId": "oms2CreatePersonIdentifier",
         "summary": "OMS2 add INN or SNILS",
@@ -4289,7 +4461,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/identifiers/{identifierId}/verify": {
+    "/v1/people/{personId}/identifiers/{identifierId}/verify": {
       "post": {
         "operationId": "oms2VerifyPersonIdentifier",
         "summary": "OMS2 verify INN or SNILS",
@@ -4395,7 +4567,7 @@
         ]
       }
     },
-    "/api/v1/people/{personId}/legal-name-changes": {
+    "/v1/people/{personId}/legal-name-changes": {
       "post": {
         "operationId": "oms2ChangeLegalName",
         "summary": "OMS2 change legal name",
@@ -4494,7 +4666,7 @@
         ]
       }
     },
-    "/api/v1/people/{duplicatePersonId}/merge": {
+    "/v1/people/{duplicatePersonId}/merge": {
       "post": {
         "operationId": "oms2MergePeople",
         "summary": "OMS2 merge duplicate persons",
@@ -4589,7 +4761,7 @@
         ]
       }
     },
-    "/external/assignment-stats": {
+    "/v1/external/assignment-stats": {
       "get": {
         "operationId": "oms5ExternalAssignmentStats",
         "summary": "OMS5 assignment stats for external user organization",
@@ -4818,88 +4990,6 @@
           "checks": {
             "type": "object",
             "additionalProperties": true
-          }
-        }
-      },
-      "EmployeeCreate": {
-        "type": "object",
-        "required": [
-          "surname",
-          "firstname",
-          "gender"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "surname": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 50
-          },
-          "firstname": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 50
-          },
-          "patronymic": {
-            "type": "string",
-            "maxLength": 50
-          },
-          "personnel_number": {
-            "type": "string",
-            "maxLength": 250,
-            "deprecated": true,
-            "description": "Accepted for backward compatibility. POST /api/employees/ ignores this field; store personnel numbers through the OMS2 Person and work-period APIs."
-          },
-          "gender": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 6
-          }
-        }
-      },
-      "Employee": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/EmployeeCreate"
-          },
-          {
-            "type": "object",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "type": "integer"
-              },
-              "address": {
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          }
-        ]
-      },
-      "EmployeeList": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Employee"
-            }
           }
         }
       },
@@ -5678,13 +5768,6 @@
         "properties": {
           "person_id": {
             "$ref": "#/components/schemas/PersonId"
-          },
-          "employee_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Legacy поле на время поэтапного развёртывания; при расхождении с person_id запрос отклоняется 409 person_id_conflict."
           },
           "display_name": {
             "type": "string",
@@ -8268,7 +8351,7 @@
           "public_url": {
             "type": "string",
             "description": "Relative public URL on OMS5. Prefix it with the OMS5 base URL.",
-            "example": "/public/shift-offers/7f0c2a9e4b6d4f1c8a3e5d7b9c1f2a4e"
+            "example": "/v1/public/shift-offers/7f0c2a9e4b6d4f1c8a3e5d7b9c1f2a4e"
           },
           "token": {
             "type": "string",

@@ -26,20 +26,20 @@ participant OpenSearch as OpenSearch<br/>oms-audit-*
 
 Note over Client,OpenSearch:Authentication
 
-Client->>OMS1: POST /auth/token<br/>username + password
+Client->>OMS1: POST /v1/auth/token<br/>username + password
 OMS1->>OMS1: Validate user credentials
 OMS1->>Kafka: publish auth.user_logged_in<br/>1 partition, no consumer
 OMS1-->>Client: 200 access_token
 
-Client->>OMS1: POST /auth/service-token<br/>client_id + client_secret
+Client->>OMS1: POST /v1/auth/service-token<br/>client_id + client_secret
 OMS1->>OMS1: Validate service client
 OMS1->>Kafka: publish auth.service_token_issued<br/>1 partition, no consumer
 OMS1-->>Client: 200 service access_token
 
 Note over Client,OpenSearch:People Master Data
 
-Client->>OMS2: POST /api/employees/<br/>Authorization: Bearer token
-OMS2->>OMS1: GET /auth/verify
+Client->>OMS2: POST /v1/people<br/>Authorization: Bearer token
+OMS2->>OMS1: GET /v1/auth/verify
 OMS1-->>OMS2: active token + scopes
 OMS2->>DB2: INSERT person/address<br/>+ IntegrationOutbox in the same transaction
 DB2-->>OMS2: commit
@@ -66,7 +66,7 @@ OMS2->>Kafka: outbox publishes people.performer.v1<br/>people.performer_profile.
 
 Note over Client,OpenSearch:Timesheets
 
-Client->>OMS5: POST /timesheets
+Client->>OMS5: POST /v1/timesheets
 OMS5->>OpsStore: create timesheet(status=submitted)
 OMS5->>Kafka: publish operations.timesheet.submitted<br/>1 partition, no consumer
 OMS5-->>Client: 200 timesheet
@@ -93,30 +93,30 @@ Note over Client,OpenSearch:Business errors stay pending#59; contract errors go 
 
 Note over Client,OpenSearch:Report Tasks
 
-Client->>OMS3: POST /api/v1/report-tasks<br/>Idempotency-Key
+Client->>OMS3: POST /v1/report-tasks<br/>Idempotency-Key
 OMS3->>DB3: create ReportTask(status=queued)
 OMS3->>Kafka: publish report.requested<br/>1 partition, no consumer
-OMS3-->>Client: 202 Accepted<br/>Location: /api/v1/report-tasks/{taskId}
+OMS3-->>Client: 202 Accepted<br/>Location: /v1/report-tasks/{taskId}
 OMS3->>OMS3: shifts report runs in an in-process thread
 
 loop Poll until terminal status
-Client->>OMS3: GET /api/v1/report-tasks/{taskId}
+Client->>OMS3: GET /v1/report-tasks/{taskId}
 OMS3->>DB3: read task status
 OMS3-->>Client: 200 queued/running/completed/failed<br/>cancelled/expired
 end
 
-Client->>OMS3: DELETE /api/v1/report-tasks/{taskId}
+Client->>OMS3: DELETE /v1/report-tasks/{taskId}
 OMS3->>DB3: mark task cancelled
 OMS3->>Kafka: publish report.cancelled<br/>1 partition, no consumer
 OMS3-->>Client: 204 No Content
 
-Client->>OMS3: GET /api/v1/report-tasks/{taskId}/download
+Client->>OMS3: GET /v1/report-tasks/{taskId}/download
 OMS3->>DB3: verify completed task
 OMS3-->>Client: 200 XLSX report or downloadUrl
 
 Note over Client,OpenSearch:Email Notifications
 
-Client->>OMS4: POST /notifications/email
+Client->>OMS4: POST /v1/notifications/email
 OMS4->>OMS4: create delivery record
 OMS4->>Rabbit: publish email.send command
 OMS4->>Kafka: publish notification.email_status<br/>status=queued, 1 partition, no consumer
