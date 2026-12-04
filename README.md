@@ -21,6 +21,7 @@ k8s/                kind, Kafka, RabbitMQ, OpenSearch, Prometheus, Gateway API �
 audit_consumer/     consumer audit-событий OMS в OpenSearch
 scripts/            генерация Postman collection и запуск integration tests
 tests/integration/  межсервисные integration tests
+tests/e2e/          opt-in Docker и Kind E2E проверки OMS5
 ```
 
 ## Integration tests
@@ -32,6 +33,10 @@ tests/integration/  межсервисные integration tests
 ```
 
 Скрипт использует `.venv/Scripts/python.exe` и по умолчанию запускает `unittest discover -s platform/tests/integration`.
+
+## E2E tests
+
+Инфраструктурные проверки OMS5 находятся в `platform/tests/e2e`. Сценарии разделены на независимые тесты и по умолчанию пропускаются. Docker-тесты поднимают изолированный compose-стенд и удаляют его после прогона; Kind-тесты проверяют уже развёрнутый стенд и удаляют созданные сущности. Команды и переменные описаны в `platform/tests/e2e/README.md`, правило выбора прогона — в `AGENTS.md` в корне workspace.
 
 ## OpenAPI и Postman
 

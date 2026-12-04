@@ -64,7 +64,7 @@ platform/docs/
 - `namespace.yaml` - namespace `oms`.
 - `kafka-dev.yaml` - single-node Kafka для локальной разработки.
 - `mailhog.yaml` - dev SMTP-сервер MailHog для писем OMS4.
-- `gateway/` - Gateway API: `GatewayClass`, `Gateway`, `HTTPRoute` для `/oms1`-`/oms5` и инфраструктурных UI через `oms.local`.
+- `gateway/` - Gateway API: `GatewayClass`, `Gateway`, `HTTPRoute` для публичного `/v1/...` и инфраструктурных UI через `oms.local`.
 
 ### `platform/contracts/`
 
@@ -91,6 +91,20 @@ platform/docs/
 
 ## Микросервисы
 
+### Публичный API и Gateway
+
+Публичный API публикуется через Gateway на host `oms.local` с единым префиксом `/v1`. Имена OMS1–OMS5 остаются внутренней топологией и не входят в публичные URL.
+
+| Публичный префикс | Внутренний сервис |
+|---|---|
+| `/v1/auth`, `/v1/admin/users`, `/v1/admin/role-assignments`, `/v1/admin/operator-employment-periods`, `/v1/admin/external-memberships` | OMS1 |
+| `/v1/people`, `/v1/work-periods` | OMS2 |
+| `/v1/report-tasks`, `/v1/admin/problem-events` | OMS3 |
+| `/v1/notifications` | OMS4 |
+| `/v1/performers`, `/v1/shifts`, `/v1/clients`, `/v1/timesheets`, `/v1/operations`, `/v1/public`, `/v1/internal`, `/v1/external` | OMS5 |
+
+Для API-маршрутов Gateway не меняет путь: сервис получает `/v1/...`. Перенос функциональности между сервисами требует изменения только правила Gateway. Health и docs остаются операционными endpoints вне публичного контракта.
+
 ### OMS1 auth service
 
 Назначение:
@@ -103,9 +117,9 @@ platform/docs/
 
 Основные endpoints:
 
-- `POST /auth/token`
-- `POST /auth/service-token`
-- `GET /auth/verify`
+- `POST /v1/auth/token`
+- `POST /v1/auth/service-token`
+- `GET /v1/auth/verify`
 - `GET /health`
 - `GET /health/live`
 - `GET /health/ready`
@@ -128,9 +142,14 @@ platform/docs/
 
 Основные endpoints:
 
-- `GET /api/employees/`
-- `POST /api/employees/`
-- `GET /api/employees/{employee_id}/`
+- `POST /v1/people`
+- `GET /v1/people/{personId}/performer-profile`
+- `PUT /v1/people/{personId}/performer-profile`
+- `POST /v1/people/{personId}/work-periods`
+- `POST /v1/work-periods/{workPeriodId}/terminate`
+- `POST /v1/people/{personId}/addresses`
+- `POST /v1/people/{personId}/documents`
+- `POST /v1/people/{personId}/identifiers`
 - `GET /health/`
 - `GET /health/live/`
 - `GET /health/ready/`
@@ -145,10 +164,10 @@ platform/docs/
 
 Основные endpoints:
 
-- `POST /api/v1/report-tasks`
-- `GET /api/v1/report-tasks/{task_id}`
-- `GET /api/v1/report-tasks/{task_id}/download`
-- `DELETE /api/v1/report-tasks/{task_id}`
+- `POST /v1/report-tasks`
+- `GET /v1/report-tasks/{task_id}`
+- `GET /v1/report-tasks/{task_id}/download`
+- `DELETE /v1/report-tasks/{task_id}`
 - `GET /health`
 - `GET /health/`
 - `GET /health/live`
@@ -169,7 +188,7 @@ platform/docs/
 
 Основные endpoints:
 
-- `POST /notifications/email`
+- `POST /v1/notifications/email`
 - `GET /health`
 - `GET /health/`
 - `GET /health/live`
@@ -195,11 +214,10 @@ platform/docs/
 
 Основные endpoints:
 
-- `POST /clients`
-- `POST /shifts`
-- `POST /tasks`
-- `POST /timesheets`
-- `GET /operations/summary`
+- `POST /v1/clients`
+- `POST /v1/shifts`
+- `POST /v1/timesheets`
+- `GET /v1/operations/summary`
 - `GET /health`
 - `GET /health/`
 - `GET /health/live`
@@ -325,7 +343,7 @@ kubectl -n oms get pvc oms2-postgres-data
 
 Границы задачи:
 
-- API `POST /notifications/email` должен создавать delivery record со статусом `queued`;
+- API `POST /v1/notifications/email` должен создавать delivery record со статусом `queued`;
 - email worker должен обновлять delivery status после отправки, retry или DLQ;
 - Kafka `notification.email_status` остается integration event, но не является source of truth;
 - текущий RabbitMQ worker не считается реализацией persistent storage и остается частью transport/processing layer.
@@ -565,7 +583,7 @@ Kafka достаточно для MVP, если сообщения являют�
 
 Для MVP RabbitMQ используется как shared platform component там, где уже есть command/job сценарии:
 
-- OMS3: `ReportTask` остается API-ресурсом; выполнение тяжелого отчета должно быть вынесено в RabbitMQ-backed lightweight report worker без изменения endpoint `/api/v1/report-tasks`.
+- OMS3: `ReportTask` остается API-ресурсом; выполнение тяжелого отчета должно быть вынесено в RabbitMQ-backed lightweight report worker без изменения endpoint `/v1/report-tasks`.
 - OMS4: команда `send_email` уже обрабатывается RabbitMQ-backed lightweight email worker, а результат публикуется в Kafka как `notification.email_status`.
 - Platform: RabbitMQ manifests уже присутствуют; отдельные worker deployments добавляются по мере появления соответствующих workers.
 

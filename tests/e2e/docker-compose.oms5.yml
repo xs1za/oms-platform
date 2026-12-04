@@ -1,0 +1,113 @@
+x-oms5-environment: &oms5-environment
+  DATABASE_URL: postgresql://oms5:oms5@postgres:5432/oms5
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  OMS1_AUTH_BASE_URL: http://fake-oms1:8080
+  OMS2_SERVICE_SECRET: ${OMS5_E2E_SERVICE_TOKEN:?OMS5_E2E_SERVICE_TOKEN is required}
+  OMS5_INTERNAL_SERVICE_SECRET: ${OMS5_E2E_INTERNAL_TOKEN:?OMS5_E2E_INTERNAL_TOKEN is required}
+  FUNNEL_OUTBOX_BATCH_SIZE: "100"
+  FUNNEL_OUTBOX_POLL_INTERVAL: "1.0"
+
+x-oms5-image: &oms5-image
+  build:
+    context: ../../../OMS5
+    dockerfile: Dockerfile
+  image: ${OMS5_E2E_IMAGE:?OMS5_E2E_IMAGE is required}
+
+services:
+  postgres:
+    image: postgres:16.4-bookworm
+    environment:
+      POSTGRES_USER: oms5
+      POSTGRES_PASSWORD: oms5
+      POSTGRES_DB: oms5
+    ports:
+      - "${OMS5_E2E_DB_PORT:?OMS5_E2E_DB_PORT is required}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oms5 -d oms5"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1",
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  fake-oms1:
+    image: python:3.11-slim
+    environment:
+      E2E_OPERATOR_PERSON_ID: ${OMS5_E2E_OPERATOR_PERSON_ID:?OMS5_E2E_OPERATOR_PERSON_ID is required}
+    volumes:
+      - ./support/fake_oms1.py:/app/fake_oms1.py:ro
+    command: ["python", "/app/fake_oms1.py"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8080/auth/verify')",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  oms5:
+    <<: *oms5-image
+    environment:
+      <<: *oms5-environment
+      ENABLE_FUNNEL_OUTBOX: "false"
+      ENABLE_PERSON_CONSUMER: "false"
+    ports:
+      - "${OMS5_E2E_APP_PORT:?OMS5_E2E_APP_PORT is required}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      fake-oms1:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  oms5-publisher:
+    <<: *oms5-image
+    environment:
+      <<: *oms5-environment
+      ENABLE_FUNNEL_OUTBOX: "true"
+      ENABLE_PERSON_CONSUMER: "true"
+    depends_on:
+      oms5:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy

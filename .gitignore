@@ -5,6 +5,6 @@ __pycache__/
 .env
 *.env
 .runtime/
-issues_github
+issues_github/
 SMART_DEVELOPMENT_TASK_TEMPLATE.md
 DOCKER_TUNING.md
