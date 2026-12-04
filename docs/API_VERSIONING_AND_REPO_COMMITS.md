@@ -342,7 +342,23 @@ chore/k8s-probes
 - `contract` - изменение API-контракта в platform repo.
 
 
+## GitHub Issues и pull requests
+
+1. Создай issue в репозитории команды-владельца. Платформенные и общие задачи создавай в `oms-platform`.
+2. Добавь issue в GitHub Project `Platform` до начала работы.
+3. В теле PR укажи `Closes #<number>` для каждой issue, которая должна закрыться после merge. Для нескольких задач используй отдельную строку на каждую issue.
+4. Используй `Refs #<number>`, если PR связан с issue, но не должен её закрывать. Укажи причину: baseline, superseded-задача или отдельный этап.
+5. Workflows `Pull request merged` и `Item closed` работают только с items, которые добавлены в Project. PR и issue вне Project не влияют на статус.
+6. После merge проверь состояние issue `CLOSED` и статус item `Done`. При сбое automation закрой issue и обнови статус вручную.
+7. Не публикуй секцию `Commit` в теле GitHub issue. Commit-сообщения остаются в локальном MD-файле задачи и в commit.
+
 ## Pull request checklist
+
+Общие проверки:
+
+- Issue добавлен в GitHub Project `Platform`.
+- PR содержит `Closes #N` для каждой закрываемой issue или `Refs #N` с указанной причиной.
+- После merge issue закрыта, а Project item переведён в `Done`.
 
 Для platform PR:
 
