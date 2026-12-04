@@ -67,6 +67,8 @@ kubectl get svc -n envoy-gateway-system
 Трафик:
 
 ```powershell
+curl.exe -i -H "Host: oms.local" http://localhost/health
+curl.exe -i -H "Host: oms.local" http://localhost/v1/people
 curl.exe -i -H "Host: oms.local" http://localhost/oms1/health
 curl.exe -i -H "Host: prometheus.oms.local" http://localhost/
 curl.exe -i -H "Host: kafka.oms.local" http://localhost/
@@ -74,7 +76,7 @@ curl.exe -i -H "Host: rabbitmq.oms.local" http://localhost/
 curl.exe -i -H "Host: mailhog.oms.local" http://localhost/
 ```
 
-Префикс отрезается, поэтому `/oms1/health` приходит в под как `/health`. Ответ с заголовком `x-envoy-*` подтверждает, что запрос прошел через Gateway.
+Публичный API `/v1/...` уходит в сервис без изменения пути. Операционный `/oms1/health` отрезает префикс и приходит в под как `/health`. Ответ с заголовком `x-envoy-*` подтверждает, что запрос прошел через Gateway.
 
 CORS:
 
@@ -87,9 +89,9 @@ curl.exe -i -X OPTIONS -H "Host: oms.local" -H "Origin: http://localhost:8088" `
 
 ## Особенности
 
-1. **Rewrite.** `URLRewrite` с `ReplacePrefixMatch: /` отрезает префикс. Для `/oms1` результат `/`, для `/oms1/api/x` — `/api/x`. Запрос ровно `/oms1/` со слэшем на конце дает `//` вместо `/`; большинство серверов это нормально режет, но если появится редирект-петля, причина здесь.
+1. **Routing.** Публичный API `/v1/...` маршрутизируется по доменным префиксам без `URLRewrite`: `/v1/people` уходит в OMS2 как `/v1/people`. `URLRewrite` с `ReplacePrefixMatch: /health` используется только для операционных `/omsN/health`; для `/oms2/admin` префикс заменяется на `/admin`.
 2. **CORS.** В спецификации Gateway API фильтра CORS нет, поэтому используется `SecurityPolicy` — ресурс Envoy Gateway. При смене реализации его придется переписать под аналогичный CRD нового контроллера. `HTTPRoute` и `Gateway` при этом не меняются.
-3. **PathType.** Используется `PathPrefix` с поэлементным сравнением: `/oms1` больше не совпадет с `/oms10`.
+3. **PathType.** Используется `PathPrefix` с поэлементным сравнением: `/v1/people` больше не совпадет с `/v1/peoplefoo`.
 
 ## Если что-то не поднялось
 

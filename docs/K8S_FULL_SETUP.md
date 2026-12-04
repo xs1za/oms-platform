@@ -687,6 +687,8 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: oms.local" http://127.0.0.1/oms
 
 ## 12. Основные API через Gateway
 
+Публичный API доступен по `http://oms.local/v1/...`; имена OMS1–OMS5 в публичных URL не используются. Gateway маршрутизирует `/v1/...` по доменным префиксам. Health-проверки в этом разделе остаются операционными и используют `/omsN/health`.
+
 ### OMS1 auth
 
 Проверить health:
@@ -700,7 +702,7 @@ curl.exe http://oms.local/oms1/health
 ```powershell
 $adminPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^ADMIN_INITIAL_PASSWORD=' }) -replace '^ADMIN_INITIAL_PASSWORD=', ''
 $body = @{username="admin";password=$adminPassword} | ConvertTo-Json -Compress
-$token = (curl.exe -s -X POST http://oms.local/oms1/auth/token -H "Content-Type: application/json" -d $body | ConvertFrom-Json).access_token
+$token = (curl.exe -s -X POST http://oms.local/v1/auth/token -H "Content-Type: application/json" -d $body | ConvertFrom-Json).access_token
 $token
 ```
 
@@ -708,20 +710,16 @@ $token
 
 ### OMS2 employee
 
-OMS2 API требует пользовательский JWT в заголовке `Authorization`:
+OMS2 API требует пользовательский JWT в заголовке `Authorization`. Публичные пути версионированы: `http://oms.local/v1/...`.
+
+Создание person:
 
 ```powershell
-curl.exe -s -H "Authorization: Bearer $token" http://oms.local/oms2/api/employees/
+$person = @{surname="Иванов";firstname="Иван";patronymic="Иванович";gender="M"} | ConvertTo-Json -Compress
+curl.exe -s -X POST http://oms.local/v1/people -H "Content-Type: application/json" -H "Authorization: Bearer $token" -d $person
 ```
 
-Создать сотрудника:
-
-```powershell
-$employee = @{surname="Иванов";firstname="Иван";patronymic="Иванович";gender="M"} | ConvertTo-Json -Compress
-curl.exe -s -X POST http://oms.local/oms2/api/employees/ -H "Content-Type: application/json" -H "Authorization: Bearer $token" -d $employee
-```
-
-Поле `personnel_number` в создании сотрудника не участвует: оно задается отдельно в work period. Допустимые значения `gender`: `M`, `F`, `U`.
+Допустимые значения `gender`: `M`, `F`, `U`.
 
 ### OMS3 reports
 
@@ -729,15 +727,15 @@ OMS3 принимает только отчет `shifts`; поля называ�
 
 ```powershell
 $report = @{reportType="shifts";filter=@{startsAtFrom="2026-01-01T00:00:00Z";startsAtTo="2026-01-31T23:59:59Z"}} | ConvertTo-Json -Compress -Depth 5
-curl.exe -s -i -X POST http://oms.local/oms3/reports -H "Content-Type: application/json" -d $report
+curl.exe -s -i -X POST http://oms.local/v1/report-tasks -H "Content-Type: application/json" -d $report
 ```
 
-Ожидаемо: `202 Accepted`, заголовок `Location: /api/v1/report-tasks/<task_id>` и `retry-after: 5`. Статус задачи проверять через `GET /api/v1/report-tasks/<task_id>`.
+Ожидаемо: `202 Accepted`, заголовок `Location: /v1/report-tasks/<task_id>` и `retry-after: 5`. Статус задачи проверять через `GET /v1/report-tasks/<task_id>`.
 
 ### OMS4 notifications
 
 ```powershell
-curl.exe -s -X POST http://oms.local/oms4/notifications/email -H "Content-Type: application/json" -d '{"to":"user@example.com","subject":"Test","body":"Test message"}'
+curl.exe -s -X POST http://oms.local/v1/notifications/email -H "Content-Type: application/json" -d '{"to":"user@example.com","subject":"Test","body":"Test message"}'
 ```
 
 Ожидаемо: `200 OK`. Очередь `oms4.email.send` разбирает `oms4-email-worker`, письмо появляется в MailHog UI `http://mailhog.oms.local` (или `http://localhost:8025` после `kubectl -n oms port-forward service/mailhog 8025:8025`).
@@ -745,7 +743,7 @@ curl.exe -s -X POST http://oms.local/oms4/notifications/email -H "Content-Type: 
 ### OMS5 operations
 
 ```powershell
-curl.exe -s -X POST http://oms.local/oms5/clients -H "Content-Type: application/json" -d '{"name":"ООО Клиент","external_id":"CLIENT-0001"}'
+curl.exe -s -X POST http://oms.local/v1/clients -H "Content-Type: application/json" -d '{"name":"ООО Клиент","external_id":"CLIENT-0001"}'
 ```
 
 Ожидаемо: `201 Created`. OMS5 не требует JWT для создания клиента.
@@ -761,11 +759,11 @@ platform/contracts/postman_oms_microservices_collection.json
 Для работы через Gateway в Postman можно заменить collection variables:
 
 ```text
-oms1_base_url = http://oms.local/oms1
-oms2_base_url = http://oms.local/oms2
-oms3_base_url = http://oms.local/oms3
-oms4_base_url = http://oms.local/oms4
-oms5_base_url = http://oms.local/oms5
+oms1_base_url = http://oms.local
+oms2_base_url = http://oms.local
+oms3_base_url = http://oms.local
+oms4_base_url = http://oms.local
+oms5_base_url = http://oms.local
 ```
 
 ## 14. Постоянные данные OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres

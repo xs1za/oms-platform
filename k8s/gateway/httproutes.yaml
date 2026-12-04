@@ -1,5 +1,6 @@
-# HTTPRoute для OMS и инфраструктурных UI. Префикс /omsN отрезается:
-# /oms1/api/x -> /api/x.
+# Публичный API: /v1/... маршрутизируется по доменным префиксам.
+# Имена OMS1–OMS5 не входят в публичные API-URL.
+# Операционные /omsN/health и /oms2/admin остаются для проверок.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -14,65 +15,163 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /oms1
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /
+            value: /v1/auth
       backendRefs:
         - name: oms1
           port: 80
     - matches:
         - path:
             type: PathPrefix
-            value: /oms2
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /
+            value: /v1/admin/users
+        - path:
+            type: PathPrefix
+            value: /v1/admin/role-assignments
+        - path:
+            type: PathPrefix
+            value: /v1/admin/operator-employment-periods
+        - path:
+            type: PathPrefix
+            value: /v1/admin/external-memberships
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/people
+        - path:
+            type: PathPrefix
+            value: /v1/work-periods
       backendRefs:
         - name: oms2
           port: 80
     - matches:
         - path:
             type: PathPrefix
-            value: /oms3
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /
+            value: /v1/report-tasks
+        - path:
+            type: PathPrefix
+            value: /v1/admin/problem-events
       backendRefs:
         - name: oms3
           port: 80
     - matches:
         - path:
             type: PathPrefix
-            value: /oms4
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /
+            value: /v1/notifications
       backendRefs:
         - name: oms4
           port: 80
     - matches:
         - path:
             type: PathPrefix
-            value: /oms5
+            value: /v1/performers
+        - path:
+            type: PathPrefix
+            value: /v1/shifts
+        - path:
+            type: PathPrefix
+            value: /v1/clients
+        - path:
+            type: PathPrefix
+            value: /v1/timesheets
+        - path:
+            type: PathPrefix
+            value: /v1/operations
+        - path:
+            type: PathPrefix
+            value: /v1/public
+        - path:
+            type: PathPrefix
+            value: /v1/internal
+        - path:
+            type: PathPrefix
+            value: /v1/external
+      backendRefs:
+        - name: oms5
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /health
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms1/health
       filters:
         - type: URLRewrite
           urlRewrite:
             path:
               type: ReplacePrefixMatch
-              replacePrefixMatch: /
+              replacePrefixMatch: /health
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms2/health
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /health
+      backendRefs:
+        - name: oms2
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms2/admin
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin
+      backendRefs:
+        - name: oms2
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms3/health
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /health
+      backendRefs:
+        - name: oms3
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms4/health
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /health
+      backendRefs:
+        - name: oms4
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms5/health
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /health
       backendRefs:
         - name: oms5
           port: 80

@@ -4,7 +4,7 @@
 
 Пилот операторской консоли problem events OMS3 и OMS4 на Node-RED. Консоль показывает события постранично, открывает карточку события, выполняет Reprocess, Manual review, Ignore и DLQ с обязательным комментарием и отслеживает этапы ручного действия по данным API.
 
-Консоль работает с контрактом 2.0.0 и не заменяет admin API и problem event workers. Она вызывает те же endpoints, что и ручные запросы к OMS, и показывает состояние, которое сервисы уже хранят.
+Консоль работает с контрактом 3.0.0 и не заменяет admin API и problem event workers. Она вызывает те же endpoints, что и ручные запросы к OMS, и показывает состояние, которое сервисы уже хранят.
 
 ## Что показывает
 
@@ -23,7 +23,7 @@
 - Node-RED 5.0.9 в Docker.
 - Установлен модуль Dashboard 2.0 `@flowfuse/node-red-dashboard@1.36.0`.
 - Контейнер Node-RED подключен к сети kind и видит Gateway `oms.local`.
-- OMS3 и OMS4 работают с контрактом 2.0.0, problem event workers запущены.
+- OMS3 и OMS4 работают с контрактом 3.0.0, problem event workers запущены.
 - Известны базовый URL Gateway и заголовок роли `X-Operational-Role: operations`.
 
 RabbitMQ broker, RabbitMQ credentials и RabbitMQ flow для консоли не нужны. Файл `platform/docs/Node-RED_flow_RabbitMQ_OMS.json` остается отдельным демо и в предусловия консоли не входит.
@@ -61,33 +61,33 @@ http://localhost:1880/ops/problem-events
 
 `ui-base` использует путь `/ops`, страница — `/problem-events`.
 
-## Контракт 2.0.0
+## Контракт 3.0.0
 
 ### Источники данных
 
 Список запрашивается отдельно у каждого сервиса:
 
 ```text
-GET http://172.18.0.2:30080/oms3/admin/problem-events?limit=50
-GET http://172.18.0.2:30080/oms4/admin/problem-events?limit=50
+GET http://172.18.0.2:30080/v1/admin/problem-events?limit=50
+GET http://172.18.0.2:30080/v1/notifications/admin/problem-events?limit=50
 ```
 
 Следующая страница:
 
 ```text
-GET /oms3/admin/problem-events?limit=50&cursor=<url-encoded-value>
-GET /oms4/admin/problem-events?limit=50&cursor=<url-encoded-value>
+GET /v1/admin/problem-events?limit=50&cursor=<url-encoded-value>
+GET /v1/notifications/admin/problem-events?limit=50&cursor=<url-encoded-value>
 ```
 
 Карточка и действия используют сервис, которому принадлежит событие:
 
 ```text
-GET  /oms3/admin/problem-events/{id}
-GET  /oms4/admin/problem-events/{id}
-POST /oms3/admin/problem-events/{id}/reprocess
-POST /oms3/admin/problem-events/{id}/manual-review
-POST /oms3/admin/problem-events/{id}/ignore
-POST /oms3/admin/problem-events/{id}/dlq
+GET  /v1/admin/problem-events/{id}
+GET  /v1/notifications/admin/problem-events/{id}
+POST /v1/admin/problem-events/{id}/reprocess
+POST /v1/admin/problem-events/{id}/manual-review
+POST /v1/admin/problem-events/{id}/ignore
+POST /v1/admin/problem-events/{id}/dlq
 ```
 
 Для всех запросов передаются заголовки:
@@ -336,7 +336,7 @@ const isNewer = (a, b) => {
 | Ignore | `POST /admin/problem-events/{id}/ignore` |
 | DLQ | `POST /admin/problem-events/{id}/dlq` |
 
-Путь вызывается с префиксом сервиса из `_service`: `/oms3` или `/oms4`.
+Путь вызывается с доменным префиксом из `_service`: `/v1` для OMS3 или `/v1/notifications` для OMS4.
 
 Доступность кнопок:
 
@@ -356,7 +356,7 @@ const isNewer = (a, b) => {
 5. Запрос:
 
 ```http
-POST /oms3/admin/problem-events/{id}/reprocess HTTP/1.1
+POST /v1/admin/problem-events/{id}/reprocess HTTP/1.1
 Host: oms.local
 X-Operational-Role: operations
 Content-Type: application/json
@@ -492,14 +492,14 @@ env: { OMS_BASE_URL: "http://172.18.0.2:30080" },
 Проверить API из контейнера Node-RED:
 
 ```powershell
-docker exec mynodered wget -S -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/oms3/admin/problem-events?limit=1"
-docker exec mynodered wget -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/oms4/admin/problem-events?limit=1"
+docker exec mynodered wget -S -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/admin/problem-events?limit=1"
+docker exec mynodered wget -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/notifications/admin/problem-events?limit=1"
 ```
 
 В выводе `wget -S` найти `X-Next-Cursor` и запросить следующую страницу:
 
 ```powershell
-docker exec mynodered wget -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/oms3/admin/problem-events?limit=1&cursor=<value>"
+docker exec mynodered wget -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/admin/problem-events?limit=1&cursor=<value>"
 ```
 
 Проверить, что deployed flow не содержит RabbitMQ узлов:

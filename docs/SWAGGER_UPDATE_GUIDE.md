@@ -22,6 +22,8 @@ Docker-вариант выбирайте по умолчанию. Kind-вари�
 - `platform/contracts/postman_oms_microservices_collection.json` - Postman collection, генерируется из OpenAPI плюс overlay.
 - `platform/scripts/generate_postman_collection.py` - генератор Postman collection.
 
+Начиная с версии контракта `3.0.0` публичные path keys начинаются с `/v1/`, а `servers` содержит одну запись: `http://oms.local`. Запрос из Swagger UI уходит на `http://oms.local/v1/...`; имена OMS1–OMS5 в публичных URL не используются. Health endpoints `/health`, `/health/live` и `/health/ready` не версионируются.
+
 ## Вариант 1: Docker
 
 Основной вариант для ежедневной работы. Swagger UI не входит в быстрый сценарий Kubernetes, контейнер запускается отдельно из корня проекта `D:\ProjectsDocker\extrawork`.
@@ -169,17 +171,13 @@ Bearer <access_token>
 
 5. Нажмите `Authorize`.
 
-## Выбор сервиса в Swagger UI
+## Базовый URL в Swagger UI
 
-В OpenAPI заданы servers для OMS1-OMS5:
+В OpenAPI задан один server:
 
-- `http://oms.local/oms1`
-- `http://oms.local/oms2`
-- `http://oms.local/oms3`
-- `http://oms.local/oms4`
-- `http://oms.local/oms5`
+- `http://oms.local`
 
-Перед `Try it out` выберите нужный server в верхней части Swagger UI.
+Перед `Try it out` отдельный сервис выбирать не нужно: Gateway маршрутизирует `/v1/...` по доменному префиксу.
 
 Для локального kind/Gateway убедитесь, что в `hosts` есть запись:
 

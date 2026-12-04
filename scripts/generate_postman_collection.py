@@ -28,6 +28,10 @@ PLATFORM_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OPENAPI = PLATFORM_ROOT / "contracts" / "openapi_oms_microservices.json"
 DEFAULT_COLLECTION = PLATFORM_ROOT / "contracts" / "postman_oms_microservices_collection.json"
 POSTMAN_COLLECTION_NAME = "OMS Microservices API collection"
+GATEWAY_BASE_URL = "http://oms.local"
+LEGACY_QA_STEP_ID_SUFFIX = re.compile(r"\s+[A-Z]+-\d+\s*$")
+LEGACY_QA_STEP_ID_PREFIX = re.compile(r"^[A-Z]+-\d+\s*(?:·|:|-)\s*")
+SERVICE_CODE_PREFIX = re.compile(r"^OMS[1-5]\s+")
 SERVICE_BASE_URL_VARIABLES = {
     "OMS1 Auth Service": "{{oms1_base_url}}",
     "OMS2 Employee Service": "{{oms2_base_url}}",
@@ -35,18 +39,18 @@ SERVICE_BASE_URL_VARIABLES = {
     "OMS4 Notification Service": "{{oms4_base_url}}",
     "OMS5 Operations Service": "{{oms5_base_url}}",
 }
-# Longest prefixes come first so /api/v1/people/{personId}/addresses is not
-# swallowed by /api/v1/people.
+# Longest prefixes come first so /v1/people/{personId}/addresses is not
+# swallowed by /v1/people.
 SERVICE_PATH_PREFIXES = (
-    ("/admin/users/{userId}/operator-employment-periods", "OMS1 Auth Service"),
-    ("/admin/operator-employment-periods", "OMS1 Auth Service"),
-    ("/admin/users/{userId}/external-memberships", "OMS1 Auth Service"),
-    ("/admin/external-memberships", "OMS1 Auth Service"),
-    ("/admin/users/{userId}/performer-link", "OMS1 Auth Service"),
-    ("/api/v1/people/{personId}/addresses", "OMS2 Employee Service"),
-    ("/api/v1/work-periods", "OMS2 Employee Service"),
-    ("/api/v1/people", "OMS2 Employee Service"),
-    ("/external/assignment-stats", "OMS5 Operations Service"),
+    ("/v1/admin/users/{userId}/operator-employment-periods", "OMS1 Auth Service"),
+    ("/v1/admin/operator-employment-periods", "OMS1 Auth Service"),
+    ("/v1/admin/users/{userId}/external-memberships", "OMS1 Auth Service"),
+    ("/v1/admin/external-memberships", "OMS1 Auth Service"),
+    ("/v1/admin/users/{userId}/performer-link", "OMS1 Auth Service"),
+    ("/v1/people/{personId}/addresses", "OMS2 Employee Service"),
+    ("/v1/work-periods", "OMS2 Employee Service"),
+    ("/v1/people", "OMS2 Employee Service"),
+    ("/v1/external/assignment-stats", "OMS5 Operations Service"),
 )
 
 
@@ -58,11 +62,11 @@ def empty_collection(openapi: dict[str, Any]) -> dict[str, Any]:
         },
         "item": [],
         "variable": [
-            {"key": "oms1_base_url", "value": "http://oms.local/oms1"},
-            {"key": "oms2_base_url", "value": "http://oms.local/oms2"},
-            {"key": "oms3_base_url", "value": "http://oms.local/oms3"},
-            {"key": "oms4_base_url", "value": "http://oms.local/oms4"},
-            {"key": "oms5_base_url", "value": "http://oms.local/oms5"},
+            {"key": "oms1_base_url", "value": GATEWAY_BASE_URL},
+            {"key": "oms2_base_url", "value": GATEWAY_BASE_URL},
+            {"key": "oms3_base_url", "value": GATEWAY_BASE_URL},
+            {"key": "oms4_base_url", "value": GATEWAY_BASE_URL},
+            {"key": "oms5_base_url", "value": GATEWAY_BASE_URL},
             {"key": "access_token", "value": ""},
             {"key": "service_token", "value": ""},
             {"key": "oms2_service_secret", "value": ""},
@@ -80,6 +84,31 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     with path.open("w", encoding="utf-8", newline="\n") as file:
         json.dump(payload, file, ensure_ascii=False, indent=2)
         file.write("\n")
+
+
+def apply_service_prefix(collection: dict[str, Any]) -> None:
+    """Ensure every request name starts with its OMS service code."""
+    for folder in collection.get("item", []):
+        name = folder.get("name")
+        if name not in SERVICE_BASE_URL_VARIABLES or not isinstance(folder.get("item"), list):
+            continue
+        service_code = name.split(" ", 1)[0]
+
+        def apply_to_items(items: list[dict[str, Any]]) -> None:
+            for item in items:
+                if "item" in item and isinstance(item["item"], list):
+                    apply_to_items(item["item"])
+                    continue
+                request = item.get("request")
+                if not isinstance(request, dict):
+                    continue
+                base_name = str(item.get("name", "")).strip()
+                base_name = LEGACY_QA_STEP_ID_PREFIX.sub("", base_name)
+                base_name = LEGACY_QA_STEP_ID_SUFFIX.sub("", base_name).strip()
+                base_name = SERVICE_CODE_PREFIX.sub("", base_name).strip()
+                item["name"] = f"{service_code} {base_name}"
+
+        apply_to_items(folder["item"])
 
 
 def resolve_ref(document: dict[str, Any], value: Any) -> Any:
@@ -224,16 +253,18 @@ def service_name_for_operation(path: str, operation: dict[str, Any]) -> str:
         return "OMS4 Notification Service"
     if operation_id.startswith("oms5"):
         return "OMS5 Operations Service"
-    if path.startswith("/auth"):
+    if path.startswith("/v1/auth"):
         return "OMS1 Auth Service"
     if path.startswith("/api/employees"):
         return "OMS2 Employee Service"
     for prefix, service_name in SERVICE_PATH_PREFIXES:
         if path == prefix or path.startswith(prefix + "/"):
             return service_name
-    if path.startswith("/api/v1/report-tasks"):
+    if path.startswith("/v1/report-tasks"):
         return "OMS3 Report Service"
-    if path.startswith("/notifications"):
+    if path.startswith("/v1/admin/problem-events"):
+        return "OMS3 Report Service"
+    if path.startswith("/v1/notifications"):
         return "OMS4 Notification Service"
     return "OMS5 Operations Service"
 
@@ -882,6 +913,14 @@ def ensure_collection_variable(collection: dict[str, Any], key: str, value: str 
     variables.append({"key": key, "value": value})
 
 
+def ensure_gateway_base_url(collection: dict[str, Any]) -> None:
+    """Point every service marker at the single public gateway URL."""
+    variables = collection.setdefault("variable", [])
+    for variable in variables:
+        if isinstance(variable, dict) and variable.get("key") in SERVICE_BASE_URL_VARIABLES.values():
+            variable["value"] = GATEWAY_BASE_URL
+
+
 def generate_collection(
     openapi: dict[str, Any],
     overlay: dict[str, Any],
@@ -894,6 +933,7 @@ def generate_collection(
     ensure_collection_variable(collection, "service_token")
     ensure_collection_variable(collection, "oms2_service_secret")
     ensure_collection_variable(collection, "oms5_internal_service_secret")
+    ensure_gateway_base_url(collection)
     for _, _, openapi_path, _ in iter_openapi_operations(openapi):
         for parameter_name in re.findall(r"\{([^}]+)\}", openapi_path):
             ensure_collection_variable(collection, parameter_name)
@@ -903,6 +943,7 @@ def generate_collection(
     remove_duplicate_operation_items(collection.get("item", []))
     append_missing_openapi_operations(collection, openapi)
     validate_folder_coverage(collection, openapi)
+    apply_service_prefix(collection)
 
     overlay_note = "without overlay. " if from_scratch else "with examples/scripts preserved from the Postman collection overlay. "
     collection.setdefault("info", {})["description"] = (

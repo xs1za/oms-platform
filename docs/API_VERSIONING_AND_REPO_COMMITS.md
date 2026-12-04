@@ -86,6 +86,40 @@ MAJOR повышается при breaking changes:
 0.2.0 -> 1.0.0
 ```
 
+## Единое пространство имён `/v1`
+
+Публичный API версионируется в URL по схеме `/v1`. Имена внутренних сервисов OMS1–OMS5 в публичные URL не входят.
+
+Публичный URL для потребителя:
+
+```text
+http://oms.local/v1/...
+```
+
+Например, `GET http://oms.local/v1/people`.
+
+В контракте `platform/contracts/openapi_oms_microservices.json`:
+
+- массив `servers` содержит одну запись: `http://oms.local`;
+- каждый публичный path key начинается с `/v1/`, например `/v1/people`, `/v1/auth/token`, `/v1/report-tasks`;
+- path keys не содержат `/oms1`–`/oms5`.
+
+Gateway публикует один host `oms.local` и маршрутизирует доменные префиксы:
+
+| Публичный префикс | Внутренний сервис |
+|---|---|
+| `/v1/auth`, `/v1/admin/users`, `/v1/admin/role-assignments`, `/v1/admin/operator-employment-periods`, `/v1/admin/external-memberships` | OMS1 |
+| `/v1/people`, `/v1/work-periods` | OMS2 |
+| `/v1/report-tasks`, `/v1/admin/problem-events` | OMS3 |
+| `/v1/notifications` | OMS4 |
+| `/v1/performers`, `/v1/shifts`, `/v1/clients`, `/v1/timesheets`, `/v1/operations`, `/v1/public`, `/v1/internal`, `/v1/external` | OMS5 |
+
+Для API-маршрутов URLRewrite не применяется: сервис получает путь `/v1/...` без изменений. Перенос функциональности между сервисами меняет только правило Gateway, публичный URL остаётся прежним.
+
+Health, metrics и документация не входят в публичный API и не версионируются. Публичный `/health`, `/health/live`, `/health/ready` обслуживается Gateway; операционные `/omsN/health`, `/omsN/docs` и `/metrics` остаются вне публичного контракта.
+
+Окно deprecation по умолчанию равно 0. Старые API-пути не поддерживаются параллельно с новыми: после готовности всех задач эпика выпускается один breaking-релиз. Для схемы `/v1` это контракт версии `3.0.0`.
+
 ## Contract-first workflow
 
 1. Создать branch в `oms-platform`.
