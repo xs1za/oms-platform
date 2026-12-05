@@ -1,24 +1,24 @@
-# CI checks
+# CI-проверки
 
 Минимальный CI-набор для шести репозиториев проекта. Проверки запускаются на pull request и push в `main`; cross-repo сборка bundles запускается по расписанию и вручную.
 
 ## Workflows
 
-| Repository | File | Check | What runs |
+| Репозиторий | Файл | Проверка | Что запускается |
 | --- | --- | --- | --- |
-| `oms1-auth-service` | `.github/workflows/ci.yml` | `test` | pytest + Docker build |
-| `oms2-employee-service` | `.github/workflows/ci.yml` | `test` | Docker build + Django tests inside the image |
-| `oms3-report-service` | `.github/workflows/ci.yml` | `test` | pytest + Docker build |
-| `oms4-notification-service` | `.github/workflows/ci.yml` | `test` | pytest + Docker build |
-| `oms5-operations-service` | `.github/workflows/ci.yml` | `test` | pytest with PostgreSQL service + Docker build |
-| `oms-platform` | `.github/workflows/api-contract.yml` | `unit` | registry validation + platform unit tests |
-| `oms-platform` | `.github/workflows/api-bundles.yml` | `bundles` | cross-repo bundle generation and drift check |
+| `oms1-auth-service` | `.github/workflows/ci.yml` | `test` | pytest + сборка Docker |
+| `oms2-employee-service` | `.github/workflows/ci.yml` | `test` | сборка Docker + тесты Django внутри образа |
+| `oms3-report-service` | `.github/workflows/ci.yml` | `test` | pytest + сборка Docker |
+| `oms4-notification-service` | `.github/workflows/ci.yml` | `test` | pytest + сборка Docker |
+| `oms5-operations-service` | `.github/workflows/ci.yml` | `test` | pytest с сервисом PostgreSQL + сборка Docker |
+| `oms-platform` | `.github/workflows/api-contract.yml` | `unit` | валидация реестра + unit-тесты platform |
+| `oms-platform` | `.github/workflows/api-bundles.yml` | `bundles` | генерация cross-repo bundles и проверка расхождений |
 
-`OMS2` runs tests in the built image because Django GIS requires GDAL. `OMS5` starts an ephemeral `postgres:16` service and runs PostgreSQL integration tests through `OMS5_TEST_DATABASE_URL`.
+`OMS2` запускает тесты в собранном образе, потому что Django GIS требует GDAL. `OMS5` поднимает эфемерный сервис `postgres:16` и запускает integration-тесты PostgreSQL через `OMS5_TEST_DATABASE_URL`.
 
-## Local reproduction
+## Локальное воспроизведение
 
-Run from the repository root.
+Запускайте из корня репозитория.
 
 ```powershell
 # OMS1
@@ -47,7 +47,7 @@ python platform/scripts/validate_api_registry.py
 python -m pytest platform/tests/unit -q
 ```
 
-## Manual runs
+## Ручной запуск
 
 ```powershell
 gh workflow run ci.yml --repo xs1za/oms1-auth-service
@@ -56,7 +56,7 @@ gh workflow run api-contract.yml --repo xs1za/oms-platform
 gh workflow run api-bundles.yml --repo xs1za/oms-platform
 ```
 
-`api-bundles` accepts refs for every repository. Use it to check a coordinated change before merge:
+`api-bundles` принимает refs для каждого репозитория. Используйте его для проверки согласованных изменений до merge:
 
 ```powershell
 gh workflow run api-bundles.yml --repo xs1za/oms-platform `
@@ -64,7 +64,7 @@ gh workflow run api-bundles.yml --repo xs1za/oms-platform `
   -f oms5_ref=feature/oms5-api-0001-back-0007
 ```
 
-The workflow checks out platform into `platform/` and OMS1-OMS5 into sibling directories, then runs:
+Workflow клонирует platform в `platform/`, а OMS1–OMS5 в соседние каталоги, затем запускает:
 
 ```powershell
 python platform/scripts/validate_api_registry.py
@@ -72,13 +72,13 @@ python platform/scripts/generate_openapi_bundles.py
 git -C platform diff --exit-code -- contracts
 ```
 
-A failure means checked-in public/ops bundles or Postman collections differ from service specs.
+Падение означает, что закоммиченные public/ops bundles или Postman-коллекции расходятся со спецификациями сервисов.
 
-## Required checks and branch protection
+## Обязательные проверки и защита веток
 
-Apply branch protection only after the workflow file is present on `main`. Otherwise the required check never appears and every PR stays blocked.
+Включайте защиту веток только после того, как файл workflow появился в `main`. Иначе обязательная проверка никогда не появится, и каждый PR останется заблокированным.
 
-Use a JSON body because `gh api` does not handle nested arrays reliably through `-f`:
+Используйте JSON-тело, потому что `gh api` ненадёжно обрабатывает вложенные массивы через `-f`:
 
 ```powershell
 @'
@@ -124,7 +124,7 @@ gh api --method PUT "repos/xs1za/oms-platform/branches/main/protection" `
   --input C:\Temp\opencode\protection-platform.json
 ```
 
-Verify:
+Проверка:
 
 ```powershell
 gh pr checks 20 --repo xs1za/oms5-operations-service
@@ -134,7 +134,7 @@ gh run list --workflow ci.yml --repo xs1za/oms5-operations-service --limit 5
 
 ## Kind E2E
 
-Kind E2E remains manual. It needs a local Kind cluster, deployed OMS1-OMS5, Gateway, `api.oms.test`/`ops.oms.test` hosts, an OMS1 admin password and `OMS2_SERVICE_SECRET`.
+Kind E2E остаётся ручным. Нужен локальный кластер Kind, развёрнутые OMS1–OMS5, Gateway, хосты `api.oms.test`/`ops.oms.test`, пароль администратора OMS1 и `OMS2_SERVICE_SECRET`.
 
 ```powershell
 $env:OMS_API_E2E_KIND = "1"
@@ -146,12 +146,12 @@ $env:OMS_API_E2E_DISRUPTIVE = "1"
 python -m pytest platform/tests/e2e/test_public_ops_api_kind.py -q
 ```
 
-Do not add this suite to required PR checks until a self-hosted runner with a stable Kind cluster exists. It is slow and depends on cluster state.
+Не добавляйте этот набор в обязательные проверки PR, пока нет self-hosted runner со стабильным кластером Kind. Он медленный и зависит от состояния кластера.
 
-## Notes
+## Примечания
 
-- `api-contract` checks out OMS3 because platform unit tests import `app.problem_events`.
-- All repositories are public, so `api-bundles` can check them out with the default `GITHUB_TOKEN`.
-- PR checks do not need repository secrets.
-- `api-bundles` runs daily at 02:00 UTC and can be started manually with explicit refs.
-- The existing `audit-pipeline.yml` workflow is path-filtered and remains independent.
+- `api-contract` клонирует OMS3, потому что unit-тесты platform импортируют `app.problem_events`.
+- Все репозитории публичные, поэтому `api-bundles` может клонировать их с токеном `GITHUB_TOKEN` по умолчанию.
+- Проверкам PR не нужны секреты репозитория.
+- `api-bundles` запускается ежедневно в 02:00 UTC и может быть запущен вручную с явными refs.
+- Существующий workflow `audit-pipeline.yml` фильтруется по путям и остаётся независимым.
