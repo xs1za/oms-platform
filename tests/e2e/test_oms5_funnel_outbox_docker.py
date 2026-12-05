@@ -5,6 +5,7 @@ import os
 import shutil
 import socket
 import subprocess
+import urllib.request
 import warnings
 from datetime import date, timedelta
 from uuid import uuid4
@@ -43,7 +44,6 @@ from oms5_api import Oms5Client
 
 SERVICE_TOKEN = "e2e-service-token"
 INTERNAL_TOKEN = "e2e-internal-token"
-AUTH_TOKEN = "any-e2e-token"
 OPERATOR_PERSON_ID = 424_242
 
 pytestmark = [
@@ -62,6 +62,17 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def fake_oms1_token(base_url: str) -> str:
+    request = urllib.request.Request(
+        f"{base_url}/auth/token",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)["access_token"]
+
+
 @pytest.fixture(scope="module")
 def stack() -> DockerStack:
     if shutil.which("docker") is None:
@@ -71,11 +82,13 @@ def stack() -> DockerStack:
     image = f"oms5:e2e-{project}"
     app_port = free_port()
     db_port = free_port()
+    fake_oms1_port = free_port()
     env = dict(os.environ)
     env.update(
         {
             "OMS5_E2E_APP_PORT": str(app_port),
             "OMS5_E2E_DB_PORT": str(db_port),
+            "OMS5_E2E_FAKE_OMS1_PORT": str(fake_oms1_port),
             "OMS5_E2E_IMAGE": image,
             "OMS5_E2E_SERVICE_TOKEN": SERVICE_TOKEN,
             "OMS5_E2E_INTERNAL_TOKEN": INTERNAL_TOKEN,
@@ -87,6 +100,7 @@ def stack() -> DockerStack:
         env=env,
         app_url=f"http://127.0.0.1:{app_port}",
         database_url=f"postgresql://oms5:oms5@127.0.0.1:{db_port}/oms5",
+        fake_oms1_url=f"http://127.0.0.1:{fake_oms1_port}",
     )
     try:
         up = stack.compose("up", "-d", "--build", "--wait", "--wait-timeout", "300", timeout=900)
@@ -113,7 +127,7 @@ def api(stack: DockerStack) -> Oms5Client:
         stack.app_url,
         service_token=SERVICE_TOKEN,
         internal_token=INTERNAL_TOKEN,
-        auth_token=AUTH_TOKEN,
+        auth_token=fake_oms1_token(stack.fake_oms1_url),
         location="docker-e2e",
     )
 

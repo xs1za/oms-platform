@@ -53,12 +53,14 @@ services:
       retries: 30
 
   fake-oms1:
-    image: python:3.11-slim
+    <<: *oms5-image
     environment:
       E2E_OPERATOR_PERSON_ID: ${OMS5_E2E_OPERATOR_PERSON_ID:?OMS5_E2E_OPERATOR_PERSON_ID is required}
     volumes:
       - ./support/fake_oms1.py:/app/fake_oms1.py:ro
     command: ["python", "/app/fake_oms1.py"]
+    ports:
+      - "${OMS5_E2E_FAKE_OMS1_PORT:?OMS5_E2E_FAKE_OMS1_PORT is required}:8080"
     healthcheck:
       test:
         [

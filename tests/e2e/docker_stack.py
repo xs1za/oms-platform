@@ -18,6 +18,7 @@ class DockerStack:
     env: dict[str, str]
     app_url: str
     database_url: str
+    fake_oms1_url: str
 
     def compose(self, *args: str, stdin: str | None = None, timeout: int = 180) -> subprocess.CompletedProcess:
         return subprocess.run(
