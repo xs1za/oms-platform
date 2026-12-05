@@ -30,6 +30,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: platform
+      - uses: actions/checkout@v4
+        with:
+          repository: xs1za/oms3-report-service
+          ref: main
+          path: OMS3
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

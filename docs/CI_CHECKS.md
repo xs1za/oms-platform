@@ -149,6 +149,7 @@ Do not add this suite to required PR checks until a self-hosted runner with a st
 
 ## Notes
 
+- `api-contract` checks out OMS3 because platform unit tests import `app.problem_events`.
 - All repositories are public, so `api-bundles` can check them out with the default `GITHUB_TOKEN`.
 - PR checks do not need repository secrets.
 - `api-bundles` runs daily at 02:00 UTC and can be started manually with explicit refs.
