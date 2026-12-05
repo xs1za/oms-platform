@@ -10,6 +10,10 @@ SCRIPT = ROOT / "platform" / "scripts" / "generate_postman_collection.py"
 OPENAPI = ROOT / "platform" / "contracts" / "openapi_oms_microservices.json"
 COLLECTION = ROOT / "platform" / "contracts" / "postman_oms_microservices_collection.json"
 QA_DOC = ROOT / "platform" / "docs" / "qa" / "OMS-API-FULL-FLOW_QA.md"
+QA_COLLECTIONS = (
+    ROOT / "platform" / "contracts" / "postman_oms_public_collection.json",
+    ROOT / "platform" / "contracts" / "postman_oms_ops_collection.json",
+)
 
 
 def load_generator():
@@ -110,8 +114,10 @@ class PostmanGenerationTest(unittest.TestCase):
         self.assertFalse(any(re.search(r"[A-Z]+-\d{2}$", name) for name in names))
 
     def test_qa_document_contains_every_collection_request_name(self):
-        collection = json.loads(COLLECTION.read_text(encoding="utf-8"))
-        names = {item["name"] for item in walk(collection["item"])}
+        names = set()
+        for collection_path in QA_COLLECTIONS:
+            collection = json.loads(collection_path.read_text(encoding="utf-8"))
+            names.update(item["name"] for item in walk(collection["item"]))
         doc = QA_DOC.read_text(encoding="utf-8")
         code_blocks = set(re.findall(r"```text\n(.*?)\n```", doc, re.S))
 
