@@ -42,6 +42,7 @@ docker rm -f oms5-ci-test-db
 
 # Platform
 python -m pip install pyyaml pytest
+python -m pip install -r OMS3/requirements.txt
 python platform/scripts/validate_api_registry.py
 python -m pytest platform/tests/unit -q
 ```
