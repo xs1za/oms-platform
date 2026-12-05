@@ -1,46 +1,51 @@
 # OMS API full-flow QA
 
-Сквозной сценарий проверки пяти сервисов OMS по всем запросам Postman-коллекции. Документ покрывает предусловия, настройки окружения, порядок выполнения, положительные и отрицательные ветки, проверки side effects в PostgreSQL и Kafka.
+Руководство для ручной проверки public и ops API OMS1-OMS5, внутренних вызовов, ошибок и межсервисных эффектов.
 
 ## Быстрый старт
 
-1. Проверьте кластер и Gateway по разделу 4.1.
+1. Проверьте Kind-контекст, маршруты Gateway и readiness по разделу 4.1. Не продолжайте при другом контексте.
 2. Настройте `OMS2_SERVICE_SECRET` и `OMS5_INTERNAL_SERVICE_SECRET` по разделам 4.3 и 4.4.
-3. Импортируйте `platform/contracts/postman_oms_microservices_collection.json`.
-4. Заполните переменные коллекции: `access_token`, `oms2_service_secret`, `oms5_internal_service_secret`, path-параметры и ID сущностей.
-5. Получите токены по разделу 7.1.
+3. Импортируйте public и ops коллекции по разделу 6.1.
+4. Заполните `api_base_url`, `ops_base_url`, `service_token` и `internal_service_token`; динамические значения вносите по мере получения.
+5. Получите пользовательские токены по разделу 7.1. До запуска Postman установите `access_token` в токен администратора; при необходимости переключайте его на токен менеджера или `qa.external.1`. Сохраняйте `user_id_*` после проверки токена через `AUTH-06` (для `user_id_rbac` можно взять ID из SQL в 7.2). `oms2_service_jwt` получите отдельно через `AUTH-05` в S2.
 6. Выполняйте шаги S1–S12 по порядку. Для каждого запроса сверяйтесь с матрицей раздела 9.
 
-Если стенд не сбрасывается, начните с текущих данных: раздел 4.5, режим «текущие данные».
+Если полный reset недоступен, используйте текущие данные и создайте собственные сущности через API. Подставляйте уникальный суффикс прогона в телефоны, email, номера документов и идентификаторов, `personnel_number` и `external_id`; берите реальные ID из ответов и SQL.
 
 ## 1. Область проверки
 
-| Сервис                    | Запросов в коллекции | Что проверяется                                                                                                                 |
-| ------------------------- | --------------------:| ------------------------------------------------------------------------------------------------------------------------------- |
-| OMS1 Auth Service         | 13                   | health, пользовательский и сервисный JWT, проверка токена, роли, периоды найма, внешние членства, связь user → person           |
-| OMS2 Employee Service     | 19                   | health, Person, документы, ИНН/СНИЛС, смена имени, merge, профиль исполнителя, периоды работы, адреса                            |
-| OMS3 Report Service       | 13                   | health, асинхронные отчёты, отмена, скачивание XLSX, problem events                                                             |
-| OMS4 Notification Service | 10                   | health, постановка email в RabbitMQ, доставка через MailHog, problem events                                                     |
-| OMS5 Operations Service   | 23                   | health, клиенты, смены, FSM, предложения, public offers, табели, internal API, сводка, внешняя статистика, проекция исполнителя |
+| Сервис | Public-коллекция | Ops-коллекция | Внутренние вызовы | Health QA ID |
+| --- | ---: | ---: | ---: | ---: |
+| OMS1 Auth Service | 1 | 7 | 2 | 3 |
+| OMS2 Employee Service | 16 | 0 | 0 | 3 |
+| OMS3 Report Service | 4 | 6 | 0 | 3 |
+| OMS4 Notification Service | 1 | 6 | 0 | 3 |
+| OMS5 Operations Service | 11 | 1 | 5 | 6 |
+| **Всего** | **33** | **20** | **7** | **18** |
 
-Всего 78 запросов. Полный перечень с идентификаторами находится в разделе 9.
+Актуальные Postman-коллекции содержат 53 запроса: 33 public и 20 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 78 QA ID, но не 78 запросов Postman.
 
-Сценарий проверяет не только HTTP-коды. Для каждой ключевой операции фиксируются записи в БД, события Kafka и изменения в связанном сервисе.
+Внутренние вызовы: AUTH-05, AUTH-06, OPS-09, OPS-17, OPS-20, OPS-21, OPS-22. Их нет в public/ops-коллекциях; вызывайте их через port-forward. Health probes также не входят в коллекции.
+
+Старая postman_oms_microservices_collection.json содержит 66 запросов и остаётся переходным baseline. Не используйте её для текущего ручного прогона: пути и exposure plane расходятся с актуальными public/ops контрактами.
 
 ## 2. Артефакты
 
-| Файл                                                                                  | Назначение                                                           |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `platform/docs/qa/OMS-API-FULL-FLOW_QA.md`                                            | этот сценарий                                                        |
-| `platform/contracts/openapi_oms_microservices.json`                                   | источник истины для API-контракта                                    |
-| `platform/contracts/postman_oms_microservices_collection.json`                        | рабочая Postman-коллекция, собранная из OpenAPI                      |
-| `platform/scripts/generate_postman_collection.py`                                     | генератор коллекции из OpenAPI                                       |
-| `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md`                                  | сброс dev-контура и импорт операторов, исполнителей, клиентов и смен |
-| `platform/docs/qa/OMS-ADMIN-0001-0003_INFRA-OPS-0005_QA_problem_events_end_to_end.md` | углублённая проверка problem events, retry, DLQ, audit               |
-| `platform/docs/qa/OMS5-INT-0001_QA_shift_status_changed_kafka.md`                     | проверка Kafka-события `operations.shift.status_changed`             |
-| `platform/docs/qa/OMS5-INT-0002_QA_problem_events_retry_pending_dlq.md`               | проверка retry, pending и DLQ                                        |
+| Файл | Назначение |
+| --- | --- |
+| `platform/docs/qa/OMS-API-FULL-FLOW_QA.md` | этот сценарий |
+| `platform/contracts/openapi_oms_public.json` | текущий public OpenAPI-контракт |
+| `platform/contracts/openapi_oms_ops.json` | текущий ops OpenAPI-контракт |
+| `platform/contracts/postman_oms_public_collection.json` | public Postman-коллекция, 33 запроса |
+| `platform/contracts/postman_oms_ops_collection.json` | ops Postman-коллекция, 20 запросов |
+| `platform/scripts/generate_openapi_bundles.py` | сборка public/ops OpenAPI и Postman-коллекций |
+| `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md` | сброс dev-контура и импорт операторов, исполнителей, клиентов и смен |
+| `platform/docs/qa/OMS-ADMIN-0001-0003_INFRA-OPS-0005_QA_problem_events_end_to_end.md` | углублённая проверка problem events, retry, DLQ, audit |
+| `platform/docs/qa/OMS5-INT-0001_QA_shift_status_changed_kafka.md` | проверка Kafka-события `operations.shift.status_changed` |
+| `platform/docs/qa/OMS5-INT-0002_QA_problem_events_retry_pending_dlq.md` | проверка retry, pending и DLQ |
 
-Коллекция генерируется из OpenAPI. Path-параметры в ней именованные (`{{personId}}`, `{{shiftId}}`, `{{documentId}}` и т.д.), service token берётся из `{{oms2_service_secret}}`, а internal token OMS5 — из `{{oms5_internal_service_secret}}`. Идентификаторы `AUTH-01`, `EMP-01` и далее в разделе 9 — метки шагов этого сценария. Имя запроса в Postman начинается с кода сервиса; точное имя для копирования указано в блоке кода перед соответствующим шагом.
+Актуальные public и ops коллекции строятся из текущих сервисных OpenAPI. Сегменты URL `{personId}`, `{shiftId}`, `{documentId}` и другие заполняются через Postman Path Variables. В переменной `service_token` хранится сырой `OMS2_SERVICE_SECRET` для заголовка `X-Service-Token`, а не JWT из AUTH-05. Сценарные QA ID остаются локальными метками; точные имена запросов совпадают с operationId и указаны в разделе 9.
 
 ## 3. Роли и границы
 
@@ -65,7 +70,7 @@
 - `kubectl` с контекстом `kind-oms-cluster`;
 - `curl.exe`;
 - Postman;
-- доступ к `http://api.oms.test` (Gateway);
+- доступ к api.oms.test и ops.oms.test через Gateway;
 - свободные локальные порты для port-forward, если они понадобятся.
 
 Проверка контекста и подов:
@@ -90,14 +95,14 @@ kafka, rabbitmq, mailhog, audit-consumer
 Проверка Gateway:
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms2/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms3/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms4/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms5/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms1/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms3/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms4/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms5/health/
 ```
 
-Все пять запросов должны вернуть `200`. Если `oms.local` не разрешается, добавьте в `C:\Windows\System32\drivers\etc\hosts` строку `127.0.0.1 oms.local` или используйте `curl.exe -H "Host: oms.local" http://localhost/...`.
+Все пять запросов должны вернуть 200. Если имена не разрешаются, добавьте в hosts строки 127.0.0.1 api.oms.test и 127.0.0.1 ops.oms.test или передайте Host при curl к localhost.
 
 ### 4.2. Секреты
 
@@ -109,7 +114,7 @@ $oms2ServiceSecret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String
 $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oms get secret oms1-secret -o jsonpath='{.data.ADMIN_INITIAL_PASSWORD}')))
 ```
 
-`$oms2ServiceSecret` — общий секрет OMS2. Он нужен для заголовка `X-Service-Token` в двух внутренних endpoint-ах OMS5 и в публичном чтении проекции исполнителя. Это не JWT из `/v1/auth/service-token`.
+`$oms2ServiceSecret` — общий секрет OMS2. Он нужен для заголовка `X-Service-Token` в двух внутренних endpoint-ах OMS5 и в публичном чтении проекции исполнителя. Это не JWT из `/auth/service-token`.
 
 `$adminPassword` нужен только как резервный доступ, если QA-операторы отсутствуют. Основной сценарий использует `qa.operator.1`.
 
@@ -120,7 +125,7 @@ $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((ku
 Проверка:
 
 ```powershell
-kubectl -n oms exec deploy/oms5 -- python -c "from app.settings import settings; print(len(settings.oms2_service_secret or ''))"
+kubectl -n oms exec deploy/oms5 -- python -c 'from app.settings import settings; print(len(settings.oms2_service_secret or []))'
 ```
 
 Ожидается ненулевая длина. Если получено `0`, выполните исправление ниже.
@@ -138,11 +143,16 @@ kubectl -n oms rollout status deploy/oms5
 Повторная проверка:
 
 ```powershell
-kubectl -n oms exec deploy/oms5 -- python -c "from app.settings import settings; print(len(settings.oms2_service_secret or ''))"
-# Внутренние performer endpoints не публикуются на api.oms.test.
-# port-forward запускается в отдельном терминале.
-kubectl -n oms port-forward deploy/oms5 8000:80
-curl.exe -s -o NUL -w "%{http_code}`n" -H "X-Service-Token: $oms2ServiceSecret" http://127.0.0.1:8000/internal/performers/by-person/1
+kubectl -n oms exec deploy/oms5 -- python -c 'from app.settings import settings; print(len(settings.oms2_service_secret or []))'
+# Внутренние performer endpoints не опубликованы на api.oms.test.
+# В отдельном терминале запустите port-forward и оставьте его открытым:
+kubectl -n oms port-forward deploy/oms5 8005:80
+```
+
+В другом терминале выполните проверочный запрос:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}\n" -H "X-Service-Token: $oms2ServiceSecret" http://127.0.0.1:8005/internal/performers/by-person/1
 ```
 
 Ожидается ненулевая длина и `200` (person `1` существует после импорта из `OMS5-INT-0003`). Если `person 1` отсутствует, возьмите любой `person_id` из OMS2.
@@ -151,32 +161,43 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "X-Service-Token: $oms2ServiceSecret" 
 
 ### 4.4. Internal token OMS3 → OMS5
 
-OMS3 читает смены для отчёта через `GET /v1/internal/shifts` в OMS5. Endpoint защищён заголовком `X-Service-Token`, значение берётся из `OMS5_INTERNAL_SERVICE_SECRET`. Секрет должен совпадать в `oms3-secret` и `oms5-secret`.
+OMS3 читает смены для отчёта через `GET /internal/shifts` в OMS5. Endpoint защищён заголовком `X-Service-Token`, значение берётся из `OMS5_INTERNAL_SERVICE_SECRET`. Секрет должен совпадать в `oms3-secret` и `oms5-secret`.
 
-Сгенерируйте значение и запишите его в оба секрета:
+Сначала сравните существующие значения. Если они совпадают, переиспользуйте их, задайте internalB64 и декодируйте internalSecret, затем пропустите блок генерации и patch. Запускайте следующий блок только если оба секрета отсутствуют и стенд изолирован. При разных или частично отсутствующих значениях остановитесь и согласуйте исправление с владельцем стенда:
 
 ```powershell
-$internalSecret = -join (1..64 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
-$internalB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($internalSecret))
+$secret3B64 = kubectl -n oms get secret oms3-secret -o jsonpath='{.data.OMS5_INTERNAL_SERVICE_SECRET}'
+$secret5B64 = kubectl -n oms get secret oms5-secret -o jsonpath='{.data.OMS5_INTERNAL_SERVICE_SECRET}'
 
-kubectl -n oms patch secret oms5-secret --type merge -p ('{"data":{"OMS5_INTERNAL_SERVICE_SECRET":"' + $internalB64 + '"}}')
-kubectl -n oms patch secret oms3-secret --type merge -p ('{"data":{"OMS5_INTERNAL_SERVICE_SECRET":"' + $internalB64 + '"}}')
+if ($secret3B64 -and $secret5B64 -and $secret3B64 -eq $secret5B64) {
+  $internalB64 = $secret3B64
+} elseif (-not $secret3B64 -and -not $secret5B64) {
+  $internalSecret = -join (1..64 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+  $internalB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($internalSecret))
+  kubectl -n oms patch secret oms5-secret --type merge -p ('{"data":{"OMS5_INTERNAL_SERVICE_SECRET":"' + $internalB64 + '"}}')
+  kubectl -n oms patch secret oms3-secret --type merge -p ('{"data":{"OMS5_INTERNAL_SERVICE_SECRET":"' + $internalB64 + '"}}')
+  kubectl -n oms rollout restart deploy/oms5 deploy/oms3
+  kubectl -n oms rollout status deploy/oms5
+  kubectl -n oms rollout status deploy/oms3
+} else {
+  throw 'OMS3 and OMS5 secrets differ or only one is set. Stop and ask the environment owner.'
+}
 
-kubectl -n oms rollout restart deploy/oms5 deploy/oms3
-kubectl -n oms rollout status deploy/oms5
-kubectl -n oms rollout status deploy/oms3
+$internalSecret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($internalB64))
 ```
 
-Проверка:
+Проверка (нужен открытый port-forward OMS5 из раздела 4.3):
 
 ```powershell
-curl.exe -s -o NUL -w "without=%{http_code}`n" "http://api.oms.test/v1/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
-curl.exe -s -o NUL -w "with=%{http_code}`n" -H "X-Service-Token: $internalSecret" "http://api.oms.test/v1/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
+curl.exe -s -o NUL -w "without=%{http_code}`n" "http://127.0.0.1:8005/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
+curl.exe -s -o NUL -w "with=%{http_code}`n" -H "X-Service-Token: $internalSecret" "http://127.0.0.1:8005/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
 ```
 
 Ожидается `without=401`, `with=200`. Без этого шага задача `RPT-04` для `reportType=shifts` завершится ошибкой, потому что OMS3 не сможет прочитать смены.
 
 ### 4.5. Данные стенда
+
+ВНИМАНИЕ. Reset удаляет схемы OMS1, OMS2 и OMS5, а также пересоздаёт Kafka topic-и. Выполняйте его только на изолированном Kind dev-контуре после проверки kubectl context. На общем стенде используйте режим текущих данных и уникальные QA ID.
 
 Рекомендуемый режим — чистый детерминированный прогон по `OMS5-INT-0003`:
 
@@ -205,7 +226,9 @@ kubectl -n oms exec deploy/oms5-postgres -- psql -U oms5 -d oms5 -c "select funn
 | Смены OMS5        | 780 за ноябрь 2026                            |
 | Исполнители OMS5  | не меньше 20, есть стадии `PERFORMER_READY_*` |
 
-Если стенд не сбрасывается, используйте текущие данные и создавайте собственные сущности через API. Идентификаторы в этом случае отличаются от примеров; все они берутся из ответов и SQL-запросов раздела 7.2.
+Если полный reset недоступен, используйте текущие данные и создайте собственные сущности через API. Подставляйте уникальный суффикс прогона в телефоны, email, номера документов и идентификаторов, `personnel_number` и `external_id`; берите реальные ID из ответов и SQL.
+
+Для текущего прогона 2026-12-05 ноябрьский отчётный период закрывается 2026-12-10 в 23:59:59 UTC. Смены для API-сценариев создавайте в открытом периоде декабря; ноябрьский импорт оставьте baseline для RPT-04/OPS-20. После даты закрытия обновите даты новых смен и baseline, не создавайте смены в закрытом периоде.
 
 ### 4.6. Учётные записи
 
@@ -222,82 +245,87 @@ kubectl -n oms exec deploy/oms5-postgres -- psql -U oms5 -d oms5 -c "select funn
 
 ## 5. Ограничения и расхождения, влияющие на ожидания
 
-Открытых расхождений нет. Контракт и код обновлены в одном breaking-релизе `3.0.0`: legacy-пути `/api/employees/*`, поле `personnel_number` в `EmployeeCreate` и поле `employee_id` в `PerformerSync` удалены. При повторной проверке убедитесь, что стенд обновлён.
+Ниже перечислены известные расхождения и ограничения текущего стенда. Их не нужно исправлять в рамках прогона: зафиксируйте наблюдаемое поведение в дефект-логе и продолжите сценарий.
 
-Если стенд снова откроют наружу без Gateway, это уже вопрос сетевой политики, а не контракта API.
+| Область | Наблюдаемое поведение | Что делать в прогоне |
+| --- | --- | --- |
+| Публичная ссылка на оффер | Контракт и Gateway публикуют `GET /v1/shift-offers/{token}`, а OMS5 в поле `public_url` возвращает backend-путь `/public/shift-offers/{token}` | Проверять оффер по публичному пути `/v1/shift-offers/{token}`; расхождение `public_url` фиксировать в S7 |
+| Отзыв JWT | OMS2–OMS5 проверяют подпись и срок JWT локально и не сверяют `auth_version` с OMS1 на каждом запросе | После отзыва роли, периода или membership проверять старый токен в OMS1 через AUTH-06, а на downstream endpoint-ах записывать фактический код; немедленный отказ не гарантирован |
+| OMS4 readiness | `/health/ready` не проверяет RabbitMQ и SMTP | Отдельно проверять `NTF-04`: при недоступном RabbitMQ ожидается `503 Email command queue is unavailable` |
+| OPS-17 | `auto-close-unfilled` закрывает все подходящие смены `A20_SOURCING`, а не одну выбранную | Запускать только на изолированном наборе данных после проверки кандидатов |
+| Идемпотентность RPT-04 | OMS3 возвращает существующую задачу по тому же `Idempotency-Key`, но не сравнивает тело запроса | Не ожидать `409` при повторном ключе с другим body; отличие от OMS2 зафиксировать в S9 |
+| OPS-09 без `person_id` | Запрос отклоняется Pydantic до обработчика, поэтому ответ имеет стандартную форму `422`, а не `detail.code=validation_error` | Сверять `type=missing`, `loc=["body","person_id"]`, `msg=Field required` |
+| `X-Operational-Role` | Заголовок работает только в локальном режиме `local_header`, на стенде ops API использует Bearer оператора | Не отправлять заголовок; ожидать `401` без Bearer и `403 operator_role_required` без роли |
+| Health probes | Публичный API host не обслуживает `/omsN/health`; health routes опубликованы только на `ops.oms.test` | Выполнять health-проверки через `ops.oms.test/omsN/health*` |
+
+Старый baseline `3.0.0` и коллекция `postman_oms_microservices_collection.json` относятся к прежнему единому API. Текущий прогон использует public/ops контракты и маршруты из разделов 2 и 9; legacy-пути и поля из baseline не проверяются.
+
 
 ## 6. Настройка Postman
 
 ### 6.1. Импорт
 
 1. Откройте Postman.
-2. Импортируйте `platform/contracts/postman_oms_microservices_collection.json`.
-3. Откройте Variables коллекции и заполните значения из таблицы 6.2.
-4. Убедитесь, что все base URL (`oms1_base_url`–`oms5_base_url`) указывают на `http://api.oms.test`.
+2. Импортируйте public и ops коллекции из раздела 2.
+3. Установите `api_base_url=http://api.oms.test` и `ops_base_url=http://ops.oms.test`.
+4. Откройте Variables коллекции. До первого запроса задайте адреса и секреты; остальные значения заполняйте по мере получения согласно таблице 6.2.
 
 Секреты и ID удобнее держать в локальном окружении Postman, которое не коммитится в Git. Имя окружения выберите самостоятельно; файл окружения в репозитории не нужен.
 
-Если установлен Postman CLI, отдельный запрос можно выполнить командой:
-
-```powershell
-postman collection run platform/contracts/postman_oms_microservices_collection.json `
-  -i "OMS1 user token (username or verified phone)"
-```
-
-`-i` принимает полное имя запроса.
-
 ### 6.2. Переменные коллекции
 
-Заполните переменные до первого запроса.
+Статические переменные задайте до первого запроса; токены и ID заполните на этапе их получения.
 
-| Переменная                                   | Значение                                       | Как получить                                                        |
-| -------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
-| `oms1_base_url` … `oms5_base_url`            | `http://api.oms.test`                             | уже заполнено                                                       |
-| `oms2_service_secret`                        | сырой секрет OMS2                              | раздел 4.2                                                          |
-| `oms5_internal_service_secret`               | секрет OMS3 → OMS5                             | раздел 4.4                                                          |
-| `access_token`                               | JWT `qa.operator.1`                            | `AUTH-04`, скрипт запроса сохранит автоматически                    |
-| `service_token`                              | JWT сервиса OMS2                               | `AUTH-05`, скрипт сохранит автоматически                            |
-| `user_id_admin`                              | `user_id` из `AUTH-06` для `qa.operator.1`     | `AUTH-06`                                                           |
-| `user_id_manager`                            | `user_id` для `qa.operator.2`                  | `AUTH-06`                                                           |
-| `user_id_rbac`                               | `user_id` для `qa.operator.4`                  | `AUTH-06`                                                           |
-| `user_id_external`                           | `user_id` для `qa.external.1`                  | `AUTH-06`                                                           |
-| `report_from`, `report_to`                   | `2026-11-01T00:00:00Z`, `2026-11-30T23:59:59Z` | подставьте в URL `RPT-04` вручную или создайте локальные переменные |
-| `internal_shifts_from`, `internal_shifts_to` | тот же период                                  | подставьте в URL `OPS-20` вручную                                   |
+| Переменная | Значение | Как получить |
+| --- | --- | --- |
+| `api_base_url`, `ops_base_url` | `http://api.oms.test`, `http://ops.oms.test` | адреса текущих коллекций |
+| `service_token` | сырой `OMS2_SERVICE_SECRET` для `X-Service-Token` | раздел 4.2 |
+| `internal_service_token` | сырой `OMS5_INTERNAL_SERVICE_SECRET` | раздел 4.4; прямые внутренние вызовы |
+| `access_token` | JWT `qa.operator.1` | токен из 7.1 или ответ AUTH-04; переключайте для нужного пользователя |
+| `oms2_service_jwt` | JWT OMS2 из AUTH-05 для AUTH-06; не используйте как `X-Service-Token` | `AUTH-05` |
+| `user_id_admin` | `user_id` из `AUTH-06` для `qa.operator.1` | `AUTH-06` |
+| `user_id_manager` | `user_id` для `qa.operator.2` | `AUTH-06` |
+| `user_id_rbac` | `user_id` для `qa.operator.4` | SQL из 7.2 или `AUTH-06` |
+| `user_id_external` | `user_id` для `qa.external.1` | `AUTH-06` |
+| `report_from`, `report_to` | `2026-11-01T00:00:00Z`, `2026-11-30T23:59:59Z` | подставьте в URL `RPT-04` вручную или создайте локальные переменные |
+| `internal_shifts_from`, `internal_shifts_to` | тот же период | подставьте в URL `OPS-20` вручную |
 
-Идентификаторы сущностей заполняются по ходу сценария. В коллекции уже есть пустые переменные для path-параметров; значения задаются перед соответствующим запросом.
+Текущие URL содержат именованные Path Variables в фигурных скобках. В Postman заполняйте их в Path Variables конкретного запроса; ID сущностей сохраняйте в локальном окружении для повторного использования.
 
-Body examples в контрактной коллекции берутся из OpenAPI и не содержат QA-учётных данных. Для `AUTH-04`, `AUTH-05`, `OPS-07`, `OPS-08`, `OPS-12` и других запросов подставьте тело из соответствующего шага раздела 8.
+Текущие коллекции не содержат тел запросов и скриптов для сохранения JWT. Копируйте payload из раздела 8 и вручную переносите `access_token` из ответа `oms1UserToken` в переменную.
 
 Соответствие path-переменных коллекции и переменных окружения:
 
-| Placeholder в URL       | Что подставить                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `{{userId}}`            | `user_id_rbac` для `AUTH-07`/`AUTH-09`, `user_id_external` для `AUTH-11`, `user_id_admin` для `AUTH-13` |
-| `{{assignmentId}}`      | `role_assignment_id`                                                                                    |
-| `{{periodId}}`          | `operator_period_id` или id существующего периода из SQL                                                |
-| `{{membershipId}}`      | `membershipId`                                                                                          |
-| `{{personId}}`          | `personId` (основная QA-персона)                                                                        |
-| `{{duplicatePersonId}}` | `person_id_merge_duplicate`                                                                             |
-| `{{documentId}}`        | `document_id_passport`, `document_id_passport_2` или `document_id_name_change`                          |
-| `{{identifierId}}`      | `identifier_id_inn` или `identifier_id_snils`                                                           |
-| `{{workPeriodId}}`      | `workPeriodId`                                                                                          |
-| `{{addressId}}`         | `address_id_work`                                                                                       |
-| `{{shiftId}}`           | `shift_id_main`, `shift_id_offer_lost`, `shift_id_expire` или `shift_id_autoclose`                      |
-| `{{token}}`             | `offer_token_1` или `offer_token_2`                                                                     |
-| `{{performerId}}`       | `performerId`                                                                                           |
-| `{{taskId}}`            | `report_task_id_shifts` или `report_task_id_generic`                                                    |
-| `{{problemEventId}}`    | `problem_event_id_oms3` или `problem_event_id_oms4`                                                     |
+| Placeholder в URL | Что подставить |
+| --- | --- |
+| `{userId}` | `user_id_rbac` для `AUTH-07` и `AUTH-09`, `user_id_external` для `AUTH-11`, `user_id_admin` для `AUTH-13` |
+| `{assignmentId}` | `role_assignment_id` |
+| `{periodId}` | `operator_period_id` или id существующего периода из SQL |
+| `{membershipId}` | `membership_id` из `AUTH-11` |
+| `{personId}` | `person_id_ready` для OMS2; `person_id_1` и `person_id_2` для импортированных исполнителей |
+| `{duplicatePersonId}` | `person_id_merge_duplicate` |
+| `{documentId}` | `document_id_passport`, `document_id_passport_2` или `document_id_name_change` |
+| `{identifierId}` | `identifier_id_inn` или `identifier_id_snils` |
+| `{workPeriodId}` | `work_period_id_ready` или `work_period_id_terminate` |
+| `{addressId}` | `address_id_work` |
+| `{shiftId}` | `shift_id_main`, `shift_id_failure`, `shift_id_decline`, `shift_id_expire` или `shift_id_autoclose` |
+| `{token}` | `offer_token_1`, `offer_token_2`, `offer_token_decline` или `offer_token_expire` |
+| `{performerId}` | `performer_id_1` или `performer_id_2`, UUID из OMS5 |
+| `{taskId}` | `report_task_id_shifts` или `report_task_id_generic` |
+| `{problemEventId}` | `problem_event_id_oms3` или `problem_event_id_oms4` |
 
-Перед каждым запросом проверяйте, что placeholder указывает на нужную сущность. Одна переменная `{{personId}}` используется в нескольких запросах, поэтому после смены персоны её нужно обновить.
+Перед каждым запросом проверяйте, что placeholder указывает на нужную сущность. Одна переменная `{personId}` используется в нескольких запросах, поэтому после смены персоны её нужно обновить.
 
 ### 6.3. Заголовки и идемпотентность
 
-- Пользовательские запросы OMS5 используют `Authorization: Bearer {{access_token}}`.
-- Запросы OMS5 к проекции исполнителя используют `X-Service-Token: {{oms2_service_secret}}`.
-- Запросы OMS5 `/v1/internal/*` используют `X-Service-Token: {{oms5_internal_service_secret}}`.
-- Problem events используют `X-Operational-Role: operations`.
-- OMS2 использует `Idempotency-Key` с `{{$guid}}`. Для проверки идемпотентности замените значение на фиксированный UUID и отправьте запрос дважды.
-- `traceparent` в problem events опционален. Валидный формат: `00-<32 hex>-<16 hex>-01`.
+- Защищённые public и ops запросы используют Bearer JWT из `access_token`. `AUTH-04`, `OPS-11` и `OPS-13..16` не требуют Bearer.
+- `oms5GetPerformer` требует и Bearer JWT, и `X-Service-Token`. `service_token` должен содержать сырой `OMS2_SERVICE_SECRET`.
+- OMS5 `/internal/performers/sync` и `/internal/performers/by-person` требуют сырой `OMS2_SERVICE_SECRET`. `/internal/shifts` и `/internal/shifts/auto-close-unfilled` требуют `OMS5_INTERNAL_SERVICE_SECRET`.
+- Ops problem events используют Bearer оператора. Не отправляйте `X-Operational-Role`: это локальный режим, не текущий контракт.
+- `Idempotency-Key` в формате UUID обязателен только для `EMP-07`, `EMP-08`, `EMP-11`, `EMP-13` и `EMP-14`. Сгенерированные коллекции не добавляют его автоматически: добавьте header вручную. Для новой операции используйте новый UUID; тот же UUID оставляйте для проверки повторов. Остальные изменяющие OMS2-запросы заголовок не требуют. `RPT-04` принимает необязательный `Idempotency-Key`.
+- `traceparent` для problem events необязателен. Формат: `00-<32 hex>-<16 hex>-01`.
+
+После изменения роли, периода найма, membership или performer link выпустите токен заново для изменённого пользователя. Старый токен проверяйте через `AUTH-06` в OMS1.
 
 ### 6.4. Порядок выполнения
 
@@ -306,19 +334,19 @@ Body examples в контрактной коллекции берутся из O
 ```text
 S1  Health и Gateway                 AUTH-01..03, EMP-01..03, RPT-01..03, NTF-01..03, OPS-01..06
 S2  Аутентификация                   AUTH-04..06
-S3  OMS1 RBAC и Employment           AUTH-07..11, AUTH-13 (AUTH-12 — в S8)
+S3  OMS1 operator employment и roles AUTH-07..10
 S4  OMS2 Person и документы          EMP-07..14
 S5  OMS2 профиль и readiness         EMP-15..22
-S6  OMS5 клиенты и смены             OPS-07..11
-S7  OMS5 предложения                 OPS-12..16
-S8  OMS5 табели и internal API       OPS-17..21, AUTH-12
+S6  OMS5 clients, membership, sourcing AUTH-11, OPS-07..11
+S7  OMS5 offers и performer link AUTH-13, OPS-12..16
+S8  OMS5 timesheet, completion, internal AUTH-12, OPS-17..23
 S9  OMS3 отчёты                      RPT-04..07
 S10 Problem events                   RPT-08..13, NTF-05..10
 S11 OMS4 email                       NTF-04
 S12 Сквозные интеграции              SQL, Kafka, повторные запросы
 ```
 
-S3 меняет роли и `auth_version` пользователей. После каждого изменения доступа выпускайте новый токен. S7 зависит от S6 и от готовых исполнителей. S9 зависит от S6 и OMS5 internal API. S10 не зависит от остальных шагов, но требует Kafka и RabbitMQ.
+После изменения роли, membership или performer link выпустите токен заново для изменённого пользователя. AUTH-11 выполняйте после создания внешнего head-клиента. В S3 порядок внутри блока: AUTH-09 (негативная проверка активного периода), AUTH-10, AUTH-09 (создание периода), AUTH-07, AUTH-08. В S6 переведите основную смену только в A20_SOURCING; после accept в S7 продолжите FSM в S8. S9 зависит от внутреннего OMS5 shifts endpoint-а и секрета из 4.4.
 
 ## 7. Подготовка тестовых данных
 
@@ -335,14 +363,20 @@ $tokenAdmin   = Get-QaToken 'qa.operator.1' 'QaOperator!2026'
 $tokenManager = Get-QaToken 'qa.operator.2' 'QaOperator!2026'
 ```
 
+Для прямых вызовов OMS1 откройте port-forward в отдельном терминале:
+
+```powershell
+kubectl -n oms port-forward service/oms1 8001:80
+```
+
 Проверка:
 
 ```powershell
-Invoke-RestMethod -Uri 'http://api.oms.test/v1/auth/verify' -Headers @{ Authorization = "Bearer $tokenAdmin" } |
+Invoke-RestMethod -Uri 'http://127.0.0.1:8001/auth/verify' -Headers @{ Authorization = "Bearer $tokenAdmin" } |
     Select-Object active, type, subject, user_id, person_id, roles, organization_id, auth_version
 ```
 
-Сохраните `access_token` в Postman. Для `qa.operator.1` ожидается `roles = ["administrator"]`, `scopes = ["operations"]`, `person_id = null` до шага S3.
+Скопируйте `$tokenAdmin` в Postman в `access_token` и сохраните `user_id` из ответа как `user_id_admin`. Для `user_id_manager` выполните проверку тем же `AUTH-06`, заменив Bearer на `$tokenManager`, затем верните в Postman `$tokenAdmin`. Для `qa.operator.1` ожидается `roles = ["administrator"]`, `scopes = ["operations"]`, `person_id = null` до шага AUTH-13 в S7. `oms2_service_jwt` получите позднее через AUTH-05 в S2.
 
 ### 7.2. SQL-хелперы
 
@@ -361,6 +395,8 @@ Invoke-OmsSql oms5 "select id from clients where external_id='QA-STORE-RF-01-01'
 Invoke-OmsSql oms5 "select id, person_id from performers where funnel_stage='PERFORMER_READY_NON_MEDICAL' and status='active' order by person_id limit 3;"
 Invoke-OmsSql oms5 "select id, person_id from performers where funnel_stage='PERFORMER_PROFILE' order by person_id limit 1;"
 ```
+
+Для OPS-09 возьмите decimal person_id_manual_sync, которого нет в performers OMS5. Можно получить max(id)+10000 из OMS2 и проверить отсутствие такого person_id в OMS5; не используйте person_id_ready, который проверяется через outbox в S12.
 
 ### 7.3. Внешний пользователь
 
@@ -392,19 +428,15 @@ $sql | kubectl -n oms exec -i deploy/oms1-postgres -- psql -U oms1 -d oms1 -t -A
 $tokenExternal = Get-QaToken 'qa.external.1' 'QaExternal!2026'
 ```
 
-До выдачи членства и роли токен содержит `roles = []`, `organization_id = null`. Это нормально.
+Выполните `AUTH-06` с `$tokenExternal` и сохраните `user_id` как `user_id_external`. До выдачи членства и роли токен должен содержать `roles = []`, `organization_id = null`. Это ожидаемо.
 
-Создайте членство и роль после того, как появится head-клиент OMS5 (шаг S6). Порядок:
-
-1. `AUTH-11` создаёт membership с `organization_id = <head_client_id>`.
-2. `AUTH-07` выдаёт `external_user` с `membership_id`.
-3. Повторный вход `qa.external.1` даёт токен с `organization_id` и ролью.
+Создание membership и внешней роли выполняйте только в S6, после создания `external_org_client_id`. До этого вход `qa.external.1` должен возвращать `roles=[]` и `organization_id=null`.
 
 ### 7.4. Готовые исполнители OMS5
 
 Для предложений нужны исполнители, у которых одновременно:
 
-```sql
+```text
 funnel_stage in (
   'PERFORMER_READY_NON_MEDICAL',
   'PERFORMER_READY_NON_FOOD',
@@ -421,15 +453,17 @@ and merged_into_performer_id is null
 
 ### 7.5. Клиенты OMS5
 
-Для сценария нужны пять клиентов:
+Для сценария нужны семь клиентов:
 
-| Переменная                    | Тип        | Родитель             |
-| ----------------------------- | ---------- | -------------------- |
-| `head_client_id`              | `head`     | нет                  |
-| `division_client_id`          | `division` | `head_client_id`     |
-| `object_client_id`            | `object`   | `division_client_id` |
-| `autonomous_object_client_id` | `object`   | нет                  |
-| `external_org_client_id`      | `head`     | нет                  |
+| Переменная | Тип | Родитель |
+| --- | --- | --- |
+| `head_client_id` | `head` | нет |
+| `division_client_id` | `division` | `head_client_id` |
+| `object_client_id` | `object` | `division_client_id` |
+| `autonomous_object_client_id` | `object` | нет |
+| `external_org_client_id` | `head` | нет |
+| `external_division_client_id` | `division` | `external_org_client_id` |
+| `external_object_client_id` | `object` | `external_division_client_id` |
 
 Их создаёт S6 через `OPS-07`. Можно также использовать импортированные клиенты, но собственные проще сопоставить с переменными.
 
@@ -439,96 +473,86 @@ and merged_into_performer_id is null
 
 ### S1. Health и Gateway
 
-Публичный health — один набор запросов через Gateway (`AUTH-01..03`). Операционные проверки OMS2–OMS5 (`EMP-01..03`, `RPT-01..03`, `NTF-01..03`, `OPS-01..06`) выполняются по `/omsN/health*` и не входят в публичную Postman-коллекцию.
-
-**AUTH-01**
-```text
-OMS1 Health check
-```
-
-**AUTH-02**
-```text
-OMS1 Liveness probe
-```
-
-**AUTH-03**
-```text
-OMS1 Readiness probe
-```
-
-**AUTH-01..03 (trailing slash)**
-```text
-OMS1 Health check with trailing slash
-```
-
-```text
-OMS1 Liveness probe with trailing slash
-```
-
-```text
-OMS1 Readiness probe with trailing slash
-```
-
-Операционные health-проверки сервисов:
+Health probes не входят в public/ops Postman-коллекции. Они опубликованы только на `ops.oms.test`, потому что public host обслуживает прикладные маршруты. Для OMS1 дополнительно проверяется публичный `GET http://api.oms.test/health`.
 
 | ID | URL |
 | --- | --- |
-| `EMP-01..03` | `/oms2/health/`, `/oms2/health/live/`, `/oms2/health/ready/` |
-| `RPT-01..03` | `/oms3/health/`, `/oms3/health/live/`, `/oms3/health/ready/` |
-| `NTF-01..03` | `/oms4/health/`, `/oms4/health/live/`, `/oms4/health/ready/` |
-| `OPS-01..03` | `/oms5/health`, `/oms5/health/live`, `/oms5/health/ready` |
-| `OPS-04..06` | те же URL со trailing slash |
+| `AUTH-01` | `GET http://ops.oms.test/oms1/health` |
+| `AUTH-02` | `GET http://ops.oms.test/oms1/health/live` |
+| `AUTH-03` | `GET http://ops.oms.test/oms1/health/ready` |
+| `EMP-01..03` | `GET http://ops.oms.test/oms2/health/`, `/health/live/`, `/health/ready/` |
+| `RPT-01..03` | `GET http://ops.oms.test/oms3/health/`, `/health/live/`, `/health/ready/` |
+| `NTF-01..03` | `GET http://ops.oms.test/oms4/health/`, `/health/live/`, `/health/ready/` |
+| `OPS-01..03` | `GET http://ops.oms.test/oms5/health`, `/health/live`, `/health/ready` |
+| `OPS-04..06` | те же URL OMS5 со trailing slash |
+
+Массовая проверка:
 
 ```powershell
 foreach ($service in 2..5) {
   foreach ($probe in @('health', 'health/live', 'health/ready')) {
-    curl.exe -s -o NUL -w "oms$service/$probe=%{http_code}`n" "http://api.oms.test/oms$service/$probe/"
+    curl.exe -s -o NUL -w "oms$service/$probe=%{http_code}`n" "http://ops.oms.test/oms$service/$probe/"
   }
 }
 ```
 
-Действия:
-
-1. Выполните все health-запросы.
-2. Для OMS5 выполните варианты без слэша и со слэшем.
-3. Swagger-документация сервисов не публикуется через Gateway. Для проверки используйте port-forward, например `kubectl -n oms port-forward service/oms1 8001:80` и `kubectl -n oms port-forward service/oms5 8005:80`, затем откройте `http://localhost:8001/docs` и `http://localhost:8005/docs`.
-4. Проверьте CORS:
+Для OMS1:
 
 ```powershell
-curl.exe -i -X OPTIONS -H "Host: oms.local" -H "Origin: http://localhost:8088" `
-  -H "Access-Control-Request-Method: POST" http://localhost/oms1/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms1/health
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms1/health/live
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test/oms1/health/ready
+
+# AUTH-01..03: варианты с завершающим слэшем
+curl.exe -s -o NUL -w "%{http_code}\n" http://ops.oms.test/oms1/health/
+curl.exe -s -o NUL -w "%{http_code}\n" http://ops.oms.test/oms1/health/live/
+curl.exe -s -o NUL -w "%{http_code}\n" http://ops.oms.test/oms1/health/ready/
+
+# OPS-01..03: OMS5 без завершающего слэша
+curl.exe -s -o NUL -w "%{http_code}\n" http://ops.oms.test/oms5/health
+curl.exe -s -o NUL -w "%{http_code}\n" http://ops.oms.test/oms5/health/live
+curl.exe -s -o NUL -w "%{http_code}\n" http://ops.oms.test/oms5/health/ready
+
+# Публичный health-маршрут OMS1
+curl.exe -s -o NUL -w "%{http_code}\n" http://api.oms.test/health
 ```
 
 Ожидается:
 
-| Запрос        | URL             | Код   | Примечание                              |
-| ------------- | --------------- | ----- | --------------------------------------- |
-| `AUTH-01..03` | `/oms1/health/` | `200` | оба варианта, со слэшем и без           |
-| `EMP-01..03`  | `/oms2/health/` | `200` | тело `{"status":"ok","service":"OMS2"}` |
-| `RPT-01..03`  | `/oms3/health/` | `200` | —                                       |
-| `NTF-01..03`  | `/oms4/health/` | `200` | —                                       |
-| `OPS-01..03`  | `/oms5/health`  | `200` | без слэша                               |
-| `OPS-04..06`  | `/oms5/health/` | `200` | со слэшем                               |
+| Запрос | Код | Примечание |
+| --- | --- | --- |
+| `AUTH-01..03` | `200` | обе формы каждого пути, со слэшем и без; без редиректа |
+| Публичный health OMS1 | `200` | `GET http://api.oms.test/health` |
+| `EMP-01..03` | `200` | тело `{"status":"ok","service":"OMS2"}` |
+| `RPT-01..03` | `200` | — |
+| `NTF-01..03` | `200` | — |
+| `OPS-01..03` | `200` | без слэша |
+| `OPS-04..06` | `200` | со слэшем |
 
-Проверка OMS1:
+Заголовки `x-envoy-*` подтверждают прохождение через Gateway.
+
+Дополнительно:
+
+1. Проверьте CORS:
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/live/
-curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/ready/
+curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088" `
+  -H "Access-Control-Request-Method: POST" http://localhost/health
 ```
 
-Все три возвращают `200`, без редиректа. Заголовки `x-envoy-*` подтверждают прохождение через Gateway. CORS возвращает `access-control-allow-origin: http://localhost:8088`.
+Ожидается `access-control-allow-origin: http://localhost:8088`.
+
+Swagger-документация сервисов не публикуется через Gateway. Используйте уже открытые port-forward из разделов 4.3 (OMS5, порт 8005) и 7.1 (OMS1, порт 8001), затем откройте `http://localhost:8001/docs` и `http://localhost:8005/docs`. Не запускайте повторный port-forward на занятый локальный порт.
 
 Негативные проверки:
 
-| Проверка                                | Действие                                | Ожидание                                                         |
-| --------------------------------------- | --------------------------------------- | ---------------------------------------------------------------- |
-| Readiness при недоступной БД            | остановите `oms1-postgres` на 30 секунд | `AUTH-03` возвращает `503`, liveness остаётся `200`; верните pod |
-| Readiness OMS4 при недоступном RabbitMQ | остановите RabbitMQ                     | `NTF-03` возвращает `503`; верните pod                           |
-| Неверный путь                           | `GET /oms1/health/unknown`              | `404`                                                            |
+| Проверка | Действие | Ожидание |
+| --- | --- | --- |
+| Readiness при недоступной БД | остановите `oms1-postgres` на 30 секунд | `AUTH-03` возвращает `503`, liveness остаётся `200`; верните pod |
+| RabbitMQ недоступен | остановите RabbitMQ | `NTF-03` остаётся `200`; `NTF-04` возвращает `503`; восстановите RabbitMQ |
+| Неверный путь | `GET http://ops.oms.test/oms1/health/unknown` | `404` |
 
-Остановка БД и RabbitMQ — разрушительные действия для других проверок. Выполняйте их в отдельном окне и восстанавливайте workload сразу после проверки.
+Остановка DB и RabbitMQ меняет общий dev-контур. Проводите эти проверки только после остальных сценариев, на изолированном стенде, и сразу восстанавливайте workload.
 
 ### S2. Аутентификация OMS1
 
@@ -537,7 +561,7 @@ curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/ready/
 #### AUTH-04. Пользовательский токен
 
 ```text
-OMS1 user token (username or verified phone)
+oms1UserToken
 ```
 
 Положительный сценарий:
@@ -556,7 +580,7 @@ OMS1 user token (username or verified phone)
 }
 ```
 
-Скрипт запроса сохраняет `access_token` в окружение.
+После ответа oms1UserToken скопируйте access_token вручную в локальное окружение Postman.
 
 Негативные проверки:
 
@@ -570,30 +594,32 @@ OMS1 user token (username or verified phone)
 
 #### AUTH-05. Сервисный токен
 
+Прямой вызов OMS1 использует port-forward `8001`, открытый в разделе 7.1.
+
 ```text
-OMS1 service token
+POST http://127.0.0.1:8001/auth/service-token (direct, port-forward)
 ```
 
 Тело:
 
 ```json
-{"client_id":"OMS2","client_secret":"{{oms2_service_secret}}"}
+{"client_id":"OMS2","client_secret":"{{service_token}}"}
 ```
 
-Ожидается `200`, JWT с `type=service` и scopes `["auth.verify","employees"]`. Скрипт сохраняет `service_token`.
+Ожидается `200` с service JWT. Скопируйте `access_token` вручную в `oms2_service_jwt`; `service_token` оставьте сырым `OMS2_SERVICE_SECRET`.
 
 Негативные проверки:
 
-| Вариант                 | Ожидание            |
-| ----------------------- | ------------------- |
-| Неверный секрет         | `401 invalid_token` |
+| Вариант | Ожидание |
+| --- | --- |
+| Неверный секрет | `401 invalid_token` |
 | Неизвестный `client_id` | `401 invalid_token` |
-| Пустой `client_secret`  | `422`               |
+| Пустой `client_secret` | `422` |
 
 #### AUTH-06. Проверка токена
 
 ```text
-OMS1 verify JWT token
+GET http://127.0.0.1:8001/auth/verify (direct, port-forward)
 ```
 
 С токеном `qa.operator.1` ожидается `200`:
@@ -613,7 +639,7 @@ OMS1 verify JWT token
 }
 ```
 
-С сервисным токеном ожидается `200`, `type=service`, без `user_id` и `roles`.
+С oms2_service_jwt ожидается 200, type=service, без user_id и roles.
 
 Негативные проверки:
 
@@ -622,12 +648,12 @@ OMS1 verify JWT token
 | Без заголовка                | `401 invalid_token`                                     |
 | Испорченная подпись          | `401 invalid_token`                                     |
 | Истёкший токен               | `401 invalid_token`                                     |
-| Токен после отзыва роли      | `401 token_revoked`                                     |
-| Токен после `performer-link` | `401 token_revoked`, потому что меняется `auth_version` |
+| Токен после отзыва роли | `401 token_revoked` |
+| Токен после `performer-link` | `401 token_revoked`, потому что меняется `auth_version`; проверяется в S7 после AUTH-13 |
 
-### S3. OMS1: роли, периоды найма, членства, связь с person
+### S3. OMS1: operator employment и roles
 
-Запросы: `AUTH-07..13`.
+Запросы: `AUTH-07..10`. `AUTH-11`, `AUTH-12` и `AUTH-13` выполняются позже по зависимостям. Порядок внутри S3: `AUTH-09` (негативная проверка) → `AUTH-10` → `AUTH-09` (создание периода) → `AUTH-07` → `AUTH-08`.
 
 Используйте `qa.operator.4` для жизненного цикла периода и роли, чтобы не менять основной токен `qa.operator.1` раньше времени. Перед шагом получите `user_id_rbac`:
 
@@ -640,17 +666,17 @@ $periodRbac = Invoke-OmsSql oms1 "select id from operator_employment_periods whe
 
 **AUTH-09**
 ```text
-OMS1 create operator employment period
+oms1CreateOperatorEmploymentPeriod
 ```
 
 **AUTH-10**
 ```text
-OMS1 terminate operator employment period
+oms1TerminateOperatorEmploymentPeriod
 ```
 
 На стенде у `qa.operator.4` уже есть активный период `QA-OPS-004`, поэтому первый вызов `AUTH-09` — негативная проверка: `409 operator_employment_already_active` ожидаем. Новый период создаётся на шаге 5, после `AUTH-10`.
 
-1. Отправьте `AUTH-09` для `qa.operator.4` при уже активном периоде.
+1. Отправьте `AUTH-09` для `qa.operator.4` при уже активном периоде с телом из шага 5.
    Ожидается `409 operator_employment_already_active`.
 2. Отправьте `AUTH-10` для `$periodRbac`:
 
@@ -658,7 +684,7 @@ OMS1 terminate operator employment period
 {"effective_at":"<now+1h>","reason":"QA full flow: terminate imported period"}
 ```
 
-Ожидается `200`, `status=terminated`, роль `manager` отозвана, `auth_version` пользователя увеличен.
+Ожидается 200, status=terminated, роль manager отозвана, auth_version пользователя увеличен.
 
 3. Повторите `AUTH-10` с теми же значениями. Ожидается `200` (идемпотентно).
 4. Повторите `AUTH-10` с другим `reason`. Ожидается `409 operator_employment_period_conflict`.
@@ -688,7 +714,7 @@ OMS1 terminate operator employment period
 #### AUTH-07. Выдача роли
 
 ```text
-OMS1 assign access role to user
+oms1CreateRoleAssignment
 ```
 
 Перед запросом установите `userId = user_id_rbac` и заполните `operator_period_id`/`operator_assignment_id` из ответа `AUTH-09`.
@@ -719,12 +745,12 @@ OMS1 assign access role to user
 | Период не активен на `valid_from`                | `409 role_context_not_active`        |
 | Лишнее поле `organization_id`                    | `422 invalid_role_context`           |
 
-После выдачи роли старый токен `qa.operator.4` может остаться валидным, потому что роль добавлена. После отзыва роли он станет невалидным.
+AUTH-07 увеличивает `auth_version` пользователя `qa.operator.4`, поэтому ранее выпущенный токен возвращает `401 token_revoked`. Для проверок роли выпустите новый manager-токен; AUTH-08 отзовёт роль и сделает этот токен недействительным.
 
 #### AUTH-08. Отзыв роли
 
 ```text
-OMS1 revoke access role assignment
+oms1RevokeRoleAssignment
 ```
 
 Перед запросом установите `assignmentId = role_assignment_id`.
@@ -741,95 +767,20 @@ OMS1 revoke access role assignment
 
 Проверка `last_administrator` требует стенда с одним администратором. На текущем стенде администраторов два (`admin` и `qa.operator.1`), поэтому отзыв не блокируется. Не отзывайте роль `qa.operator.1` в общем прогоне: вы потеряете доступ к admin API.
 
-#### AUTH-11. Внешнее членство
-
-```text
-OMS1 create external organization membership
-```
-
-`AUTH-12` (отзыв членства) выполняется в S8 после `OPS-21`. Если отозвать членство сейчас, внешний пользователь потеряет доступ к `OPS-21`.
-
-1. Создайте head внешней организации через `OPS-07` с Bearer `qa.operator.1`, если его ещё нет:
-
-```json
-{"name":"QA External Org","external_id":"QA-EXT-<run>","client_type_code":"head","country_code":"RU"}
-```
-
-Заполните `external_org_client_id`. Division и object этой организации создаются в S6, шаги 6–7.
-
-2. Получите `user_id_external` для `qa.external.1`.
-3. `AUTH-11`:
-
-```json
-{"organization_id":"{{external_org_client_id}}","valid_from":"<now-1m>"}
-```
-
-Ожидается `201`, `membership_id`, `status=active`. Заполните `membershipId`.
-
-4. Повторите `AUTH-11` для той же организации. Ожидается `409 external_membership_already_active`.
-5. `AUTH-07` для `qa.external.1`:
-
-```json
-{
-  "role_code": "external_user",
-  "membership_id": "{{membershipId}}",
-  "valid_from": "<now-1m>",
-  "reason": "QA full flow: external user"
-}
-```
-
-Ожидается `201`. Повторный вход `qa.external.1` даёт токен с `organization_id` и ролью `external_user`.
-
-Отзыв членства и негативные проверки выполняются в S8, шаг `OPS-21`.
-
-Негативные проверки:
-
-| Вариант                               | Ожидание                            |
-| ------------------------------------- | ----------------------------------- |
-| `effective_at <= valid_from`          | `422 invalid_period`                |
-| Неизвестный `membershipId`            | `404 external_membership_not_found` |
-| `valid_to <= valid_from` при создании | `422 invalid_period`                |
-| Неизвестный `userId`                  | `404`                               |
-
-#### AUTH-13. Связь user → person
-
-```text
-OMS1 link user account to OMS2 performer
-```
-
-Используйте `qa.operator.1` и `person_id` готового исполнителя (например, `person_id_1`). Это изменит `auth_version`, поэтому сразу после шага выпустите новый токен.
-
-1. `AUTH-13`:
-
-```json
-{"person_id":"{{person_id_1}}"}
-```
-
-Ожидается `200`, `user_id`, `person_id`. Повторный `AUTH-06` со старым токеном — `401 token_revoked`. Новый токен содержит `person_id`.
-
-2. Попробуйте привязать тот же `person_id` к `qa.operator.2`. Ожидается `409 person_account_conflict`.
-3. Отвяжите:
-
-```json
-{"person_id":null}
-```
-
-Ожидается `200`, `person_id=null`, очередное изменение `auth_version`. После отвязки снова выпустите токен `qa.operator.1` через `AUTH-04`.
-
-4. `person_id="abc"` → `422 validation_error`.
-
-Эта связь используется в S7 для проверки `self_assignment_not_allowed`.
+`AUTH-11` выполняется в S6 после создания `external_org_client_id`; `AUTH-13` выполняется в S7 до основной offer campaign.
 
 ### S4. OMS2: Person, документы, идентификаторы, имя, merge
 
 Запросы: `EMP-07..14`.
 
-Авторизация: чтение доступно ролям `manager`, `supervisor` и `administrator`, изменения — только `administrator`. Сервисный JWT `service_token` со scope `employees` проходит для чтения; изменения он не выполняет.
+Через public Gateway используйте user Bearer JWT. Создание и изменения требуют administrator; чтение профиля и адресов допускает manager, supervisor или administrator. `service_token` хранит сырой OMS2 secret, а не service JWT.
+
+В `EMP-07` создайте `person_id_ready`. Используйте эту персону для документов, профиля и потока OMS2 → OMS5. Для merge-сценариев создайте отдельные персоны.
 
 #### EMP-07. Создание Person
 
 ```text
-OMS2 create canonical Person
+oms2CreatePerson
 ```
 
 Тело:
@@ -858,7 +809,7 @@ OMS2 create canonical Person
 }
 ```
 
-Заполните `personId` и `person_id_main`.
+Заполните `personId` и `person_id_ready`.
 
 Идемпотентность:
 
@@ -883,12 +834,12 @@ OMS2 create canonical Person
 
 **EMP-08**
 ```text
-OMS2 add person document
+oms2CreatePersonDocument
 ```
 
 **EMP-09**
 ```text
-OMS2 verify person document
+oms2VerifyPersonDocument
 ```
 
 1. `EMP-08` для `personId`:
@@ -928,11 +879,12 @@ OMS2 verify person document
 | `valid_to < valid_from`                         | `422 invalid_document`       |
 | Неизвестный `personId`                          | `404 person_not_found`       |
 | Повтор с тем же `Idempotency-Key` и другим body | `409 idempotency_key_reused` |
+| Запрос без `Idempotency-Key` | `422 idempotency_key_required` |
 
 #### EMP-10. Замена паспорта
 
 ```text
-OMS2 replace passport
+oms2ReplacePersonDocument
 ```
 
 Тело:
@@ -961,12 +913,12 @@ OMS2 replace passport
 
 **EMP-11**
 ```text
-OMS2 add INN or SNILS
+oms2CreatePersonIdentifier
 ```
 
 **EMP-12**
 ```text
-OMS2 verify INN or SNILS
+oms2VerifyPersonIdentifier
 ```
 
 1. `EMP-11` для ИНН:
@@ -1009,7 +961,7 @@ OMS2 verify INN or SNILS
 #### EMP-13. Смена имени
 
 ```text
-OMS2 change legal name
+oms2ChangeLegalName
 ```
 
 1. Создайте свидетельство о смене имени через `EMP-08`:
@@ -1054,7 +1006,7 @@ OMS2 change legal name
 #### EMP-14. Merge
 
 ```text
-OMS2 merge duplicate persons
+oms2MergePeople
 ```
 
 Создайте три Person: `P-CANON`, `P-DUP`, `P-THIRD`. Заполните `person_id_merge_canonical`, `person_id_merge_duplicate`, `person_id_merge_third`.
@@ -1066,31 +1018,31 @@ OMS2 merge duplicate persons
 ```
 
 Ожидается `200`, `merge_status=merged`.
-2. `EMP-16` для `P-DUP`. Ожидается `404 person_not_found`.
-3. `EMP-15` для `P-DUP` с любым валидным body. Ожидается `409 person_already_merged`.
+2. `EMP-16` из S5 для `P-DUP`. Ожидается `404 person_not_found`.
+3. `EMP-15` из S5 для `P-DUP` с любым валидным body. Ожидается `409 person_already_merged`.
 4. Повторите merge `P-DUP` в тот же canonical. Ожидается `200` (идемпотентно).
 5. Merge `P-DUP` в `P-THIRD`. Ожидается `409 person_already_merged`.
 6. Merge `P-CANON` в `P-CANON`. Ожидается `409 person_merge_conflict`.
 7. Merge с `reason_code="verified_identifier"` без совпадения идентификаторов. Ожидается `409 person_merge_conflict`.
 8. Merge с неизвестным duplicate. Ожидается `404 person_not_found`.
-9. Merge двух Person с активными периодами работы. Ожидается `409 person_merge_conflict`.
+9. Смержите `person_id_2` в `person_id_1` из импортированных ready-исполнителей. У обоих есть активные периоды работы, поэтому ожидается `409 person_merge_conflict`. Убедитесь, что merge не произошёл, и сохраните обе персоны для предложений в S7.
 
 ### S5. OMS2: профиль, readiness, периоды работы, адреса
 
 Запросы: `EMP-15..22`.
 
-Создайте отдельного Person `person_id_ready`, который останется активным для сквозной интеграции с OMS5. Не используйте для этого `personId` из S4, если планируете terminate периода.
+Используйте `person_id_ready`, созданный в S4. Не завершайте его work period: он нужен для readiness и интеграции OMS2 → OMS5.
 
 #### EMP-15 и EMP-16. Профиль
 
 **EMP-15**
 ```text
-OMS2 create or update performer profile
+oms2UpsertPerformerProfile
 ```
 
 **EMP-16**
 ```text
-OMS2 get performer profile
+oms2GetPerformerProfile
 ```
 
 1. `EMP-15` для `person_id_ready`:
@@ -1107,7 +1059,7 @@ OMS2 get performer profile
 Ожидается `201`, `engagement_type_validation_status=pending`, `funnel_stage=PERFORMER_PROFILE`.
 
 2. `EMP-16` для `person_id_ready`. Ожидается `200` и массивы `work_periods`, `addresses`, `documents`, `identifiers`.
-3. `EMP-15` повторно с `medical_book_status="none"` и `change_reason`. Ожидается `200`, профиль обновлён.
+3. До подтверждения engagement и активного work period не меняйте medical_book_status. Варианты food, non_food и none проверьте после достижения readiness.
 
 Негативные проверки:
 
@@ -1123,7 +1075,7 @@ OMS2 get performer profile
 #### EMP-17. Подтверждение типа оформления
 
 ```text
-OMS2 verify or reject performer engagement type
+oms2VerifyEngagementType
 ```
 
 ```json
@@ -1141,16 +1093,18 @@ OMS2 verify or reject performer engagement type
 | Профиль отсутствует      | `404 performer_profile_not_found`       |
 | Повтор с другим решением | `409 engagement_type_already_validated` |
 
+Для EMP-19 создайте отдельную person_id_period через EMP-07. Создайте для неё профиль через EMP-15 с engagement_type=gph, подтвердите его через EMP-17, затем создайте активный период через EMP-18 с уникальным personnel_number. Не используйте person_id_ready: он остаётся активным для OMS2-to-OMS5.
+
 #### EMP-18 и EMP-19. Период работы
 
 **EMP-18**
 ```text
-OMS2 create performer work period
+oms2CreatePerformerWorkPeriod
 ```
 
 **EMP-19**
 ```text
-OMS2 terminate performer work period
+oms2TerminatePerformerWorkPeriod
 ```
 
 1. `EMP-18` для `person_id_ready`:
@@ -1165,14 +1119,17 @@ OMS2 terminate performer work period
 ```
 
 Ожидается `201`, `status=active`. Заполните `workPeriodId` (для ready-персоны сохраните отдельно, чтобы не перезаписать).
+После EMP-18 профиль person_id_ready должен стать PERFORMER_READY_FOOD. Проверьте это через EMP-16.
+Затем повторите EMP-15 с тем же profile_status и engagement_type, меняя medical_book_status на non_food и none; после каждого вызова проверьте стадию через EMP-16.
+Верните `medical_book_status=food` и проверьте `PERFORMER_READY_FOOD` через `EMP-16`. `EMP-15` не требует `Idempotency-Key`: это upsert, повтор с тем же телом возвращает `200` и не меняет результат.
 
-2. `EMP-19` для периода main-персоны:
+2. EMP-19 для work_period_id_terminate на person_id_period:
 
 ```json
 {"effective_at":"<now+2d>","reason":"QA full flow: terminate"}
 ```
 
-Ожидается `200`, `status=terminated`. Повтор с теми же значениями — `200`; с другими — `409 work_period_conflict`.
+Перед успешным EMP-19 отправьте effective_at не позже starts_at и проверьте 422. Затем завершите work_period_id_terminate с effective_at позже starts_at; одинаковый повтор даёт 200, другой reason даёт 409.
 
 Негативные проверки:
 
@@ -1184,23 +1141,22 @@ OMS2 terminate performer work period
 | `starts_at` больше 90 дней от сейчас      | `422 validation_error`           |
 | Нет профиля                               | `409 performer_profile_required` |
 | `effective_at <= starts_at`               | `422 validation_error`           |
-| Неизвестный `workPeriodId`                | `404 work_period_not_found`      |
-
+| Неизвестный workPeriodId | 404 work_period_not_found |
 #### EMP-20, EMP-21, EMP-22. Адреса
 
 **EMP-20**
 ```text
-OMS2 add person address
+oms2CreatePersonAddress
 ```
 
 **EMP-21**
 ```text
-OMS2 list person addresses
+oms2ListPersonAddresses
 ```
 
 **EMP-22**
 ```text
-OMS2 set primary work search address
+oms2SetPrimaryPersonAddress
 ```
 
 1. `EMP-20` для `person_id_ready`, регистрация:
@@ -1271,20 +1227,23 @@ FROM employees_performerprofile
 WHERE person_id = <person_id_ready>;
 ```
 
-### S6. OMS5: клиенты и смены
+### S6. OMS5: клиенты, membership и смены
 
-Запросы: `OPS-07..11`.
+Запросы: `AUTH-11`, `OPS-07..11`.
+
+Порядок внутри S6: `OPS-07` → `AUTH-11` → `OPS-08` → `OPS-09` → `OPS-10` → `OPS-11`.
 
 Авторизация:
 
-- `OPS-07` требует пользовательский JWT с ролью `manager`, `supervisor` или `administrator`.
-- `OPS-08`, `OPS-10`, `OPS-12` требуют пользовательский JWT с ролью `manager`, `supervisor` или `administrator`; `OPS-08` также принимает `external_user` в пределах своей организации.
-- `OPS-11` без токена.
+- `OPS-07`, `OPS-08` и `OPS-10` требуют пользовательский JWT с ролью `manager`, `supervisor` или `administrator`.
+- `OPS-08` также принимает `external_user` в пределах своей организации.
+- `OPS-09` вызывается напрямую с `X-Service-Token` из `OMS2_SERVICE_SECRET`.
+- `OPS-11` не требует токена.
 
 #### OPS-07. Клиенты
 
 ```text
-OMS5 create client node
+oms5CreateClient
 ```
 
 Создайте иерархию:
@@ -1321,7 +1280,7 @@ OMS5 create client node
 
 Заполните `autonomous_object_client_id`.
 
-5. External organization head. Если он уже создан в S3 для `AUTH-11`, пропустите этот шаг.
+5. External organization head. Создайте его в S6 перед AUTH-11.
 
 ```json
 {"name":"QA External Org","external_id":"QA-EXT-<run>","client_type_code":"head","country_code":"RU"}
@@ -1361,10 +1320,44 @@ OMS5 create client node
 | `country_code="RUS"`              | `422`                        |
 | `lat=91`                          | `422`                        |
 
+#### AUTH-11. Внешнее членство и роль
+
+**AUTH-11**
+```text
+oms1CreateExternalMembership
+```
+
+1. Негативная проверка периода: отправьте `AUTH-11` с `valid_to`, равным `valid_from`. Ожидается `422 invalid_period`.
+2. Создайте membership:
+
+```json
+{
+  "organization_id": "{{external_org_client_id}}",
+  "valid_from": "<now-1m>",
+  "valid_to": null
+}
+```
+
+Ожидается `201`; сохраните `membership_id` и заполните `membershipId`.
+
+3. Повторите запрос для той же организации. Ожидается `409 external_membership_already_active`.
+4. Выдайте роль `external_user` через `oms1CreateRoleAssignment` для `user_id_external`:
+
+```json
+{
+  "role_code": "external_user",
+  "membership_id": "{{membershipId}}",
+  "valid_from": "<now>",
+  "reason": "QA full flow: external role"
+}
+```
+
+Ожидается `201`. После выдачи membership и роли войдите `qa.external.1` заново и сохраните новый токен для `OPS-21`.
+
 #### OPS-08. Создание смены
 
 ```text
-OMS5 create shift
+oms5CreateShift
 ```
 
 Тело:
@@ -1381,7 +1374,7 @@ OMS5 create shift
 
 Ожидается `201`, `status=A00_DRAFT`, `assigned_performer_id=null`, `created_by_user_id`, `created_by_person_id`, `created_by_display_name`. Заполните `shiftId` и `shift_id_main`.
 
-Используйте даты в открытом отчётном периоде. Для смены в декабре 2026 отчётный период закрывается 10 января 2027. Смена за октябрь 2026 уже закрыта и должна отклоняться.
+Используйте даты в открытом отчётном периоде и задавайте уникальные значения `starts_at` для каждой смены с тем же `client_id`: OMS5 ограничивает пару `client_id` и `starts_at` уникальным индексом. Для `OPS-17` используйте созданный в этом прогоне `object_client_id`, а не импортированный объект. Для смены в декабре 2026 отчётный период закрывается 10 января 2027. Смена за октябрь 2026 уже закрыта и должна отклоняться.
 
 Негативные проверки:
 
@@ -1399,14 +1392,14 @@ OMS5 create shift
 #### OPS-09. Синхронизация проекции
 
 ```text
-OMS5 sync performer projection from OMS2
+POST http://127.0.0.1:8005/internal/performers/sync (direct, port-forward)
 ```
 
-Используйте `person_id_ready` и уникальный `source_version`.
+Используйте `person_id_manual_sync` и уникальный `source_version`.
 
 ```json
 {
-  "person_id": "{{person_id_ready}}",
+  "person_id": "{{person_id_manual_sync}}",
   "display_name": "QA Ready Performer",
   "email": "ready@example.test",
   "phone": "+79160000000",
@@ -1420,7 +1413,7 @@ OMS5 sync performer projection from OMS2
 }
 ```
 
-Ожидается `200`, проекция создана. Заполните `performerId`.
+Ожидается `200`, проекция создана. Заполните `performer_id_manual_sync`.
 
 Проверки:
 
@@ -1436,22 +1429,16 @@ OMS5 sync performer projection from OMS2
 #### OPS-10. Переходы статусов
 
 ```text
-OMS5 transition shift status
+oms5TransitionShift
 ```
 
-Последовательность для `shift_id_main`:
+Основная смена: выполните в S6 только переходы A00_DRAFT → A10_CONFIRM → A20_SOURCING. После accept в S7 и timesheet в S8 завершите FSM.
 
 | Шаг | `new_status`    | Дополнительно                        | Ожидание                                   |
 | --- | --------------- | ------------------------------------ | ------------------------------------------ |
 | 1   | `A10_CONFIRM`   | `reason`                             | `200`, history `A00_DRAFT->A10_CONFIRM`    |
 | 2   | `A20_SOURCING`  | `reason`                             | `200`, history `A10_CONFIRM->A20_SOURCING` |
-| 3   | после accept    | `A30_CHOICE` создаётся автоматически | `200` у public accept                      |
-| 4   | `A40_EXECUTION` | `reason`                             | `200`                                      |
-| 5   | `A50_VERIFY`    | `reason`                             | `200`                                      |
-| 6   | `A60_SETTLE`    | `reason`                             | `200`, completion fact                     |
-| 7   | `A70_CONFIRM`   | `reason`                             | `200`                                      |
-| 8   | `A80_CLOSED`    | `close_reason="paid"`                | `200`, `operations.shift.closed`           |
-| 9   | `A90_ARCHIVE`   | `reason`                             | `200`                                      |
+| 3..9 | A30_CHOICE до A90_ARCHIVE | После offer accept и OPS-18 | Выполняйте в S8, не в S6 |
 
 Негативные проверки:
 
@@ -1465,7 +1452,7 @@ OMS5 transition shift status
 | Без Bearer                      | `401`                          |
 | Bearer без operator-роли        | `403 operator_role_required`   |
 
-Для отдельной смены проверьте закрытие из `A20_SOURCING`:
+Для отдельной смены создайте её через `OPS-08` и переведите `A00_DRAFT → A10_CONFIRM → A20_SOURCING`. Сохраните ID как `shift_id_failure`. Затем проверьте закрытие этой смены из `A20_SOURCING`:
 
 ```json
 {"new_status":"A80_CLOSED","close_reason":"failed","failure_reason":"no_performer_found","reason":"QA full flow: no performer"}
@@ -1476,7 +1463,7 @@ OMS5 transition shift status
 #### OPS-11. История
 
 ```text
-OMS5 get shift status history
+oms5GetShiftHistory
 ```
 
 `OPS-11` для `shift_id_main`. Ожидается `200` и массив переходов в порядке выполнения. Проверьте `from_status`, `to_status`, `transition_code`, `reason`, `actor_user_id`, `correlation_id`.
@@ -1485,19 +1472,46 @@ OMS5 get shift status history
 
 ### S7. OMS5: предложения и first accepted wins
 
-Запросы: `OPS-12..16`.
+Запросы: `AUTH-13`, `OPS-12..16`.
+
+Порядок внутри S7: `AUTH-13` (self-assignment) → `OPS-12` → `OPS-13` → `OPS-14` → `OPS-15` → `OPS-16` → проверка истечения.
 
 Предусловия:
 
-- смена в `A20_SOURCING`;
+- смена `shift_id_main` в `A20_SOURCING`;
 - два готовых исполнителя `performer_id_1`, `performer_id_2`;
 - `performer_id_not_ready` со стадией `PERFORMER_PROFILE`;
-- для основного accept `qa.operator.1` не привязан к этим исполнителям, иначе сработает self-assignment. Ветка self-assignment проверяется отдельно, после основного accept.
+- отдельная смена для `OPS-16`, созданная через `OPS-08` и переведённая в `A20_SOURCING`.
+
+#### AUTH-13. Performer link и self-assignment
+
+**AUTH-13**
+```text
+oms1SetPerformerLink
+```
+
+1. Проверьте `person_id` у `qa.operator.1` через `AUTH-06`. Если поле не `null`, сначала отвяжите пользователя запросом `person_id=null` и выпустите новый токен.
+2. Привяжите `qa.operator.1` к `person_id_1`:
+
+```json
+{"person_id": "{{person_id_1}}"}
+```
+
+Ожидается `200`. Старый токен после этого возвращает `401 token_revoked` на `AUTH-06`; выпустите новый токен.
+3. С новым токеном отправьте `oms5CreateOfferCampaign` для `shift_id_main` только с `performer_id_1`. Ожидается `409 self_assignment_not_allowed`. Кампания не должна создаться.
+4. Привяжите `person_id_1` к `user_id_manager` (`qa.operator.2`). Ожидается `409 person_account_conflict`, потому что персона уже связана с `qa.operator.1`.
+5. Отвяжите `qa.operator.1` запросом:
+
+```json
+{"person_id": null}
+```
+
+Выпустите новый токен. Проверьте `AUTH-13` с `person_id="abc"`: ожидается `422 validation_error`. Этот же токен используйте для основной кампании в `OPS-12`.
 
 #### OPS-12. Кампания
 
 ```text
-OMS5 create shift offer campaign
+oms5CreateOfferCampaign
 ```
 
 ```json
@@ -1510,18 +1524,18 @@ OMS5 create shift offer campaign
 {
   "campaign": {"id":"...","status":"sent"},
   "offers": [
-    {"id":"...","performer_id":"...","status":"sent","expires_at":"<shift.starts_at>","token":"<token1>","public_url":"/v1/public/shift-offers/<token1>"},
-    {"id":"...","performer_id":"...","status":"sent","expires_at":"<shift.starts_at>","token":"<token2>","public_url":"/v1/public/shift-offers/<token2>"}
+    {"id":"...","performer_id":"...","status":"sent","expires_at":"<shift.starts_at>","token":"<token1>","public_url":"/public/shift-offers/<token1>"},
+    {"id":"...","performer_id":"...","status":"sent","expires_at":"<shift.starts_at>","token":"<token2>","public_url":"/public/shift-offers/<token2>"}
   ]
 }
 ```
 
 Заполните `offer_token_1`, `offer_token_2`.
 
-Проверьте, что `public_url` содержит `/v1/public` и открывается без ручной правки:
+Для пользовательского просмотра используйте публичный alias GET api.oms.test/v1/shift-offers/{token} из oms5GetShiftOffer. В текущем коде поле public_url содержит backend path /public/shift-offers; зафиксируйте отличие от контракта.
 
 ```text
-http://api.oms.test/v1/public/shift-offers/<token>
+http://api.oms.test/v1/shift-offers/<token>
 ```
 
 Негативные проверки:
@@ -1538,12 +1552,11 @@ http://api.oms.test/v1/public/shift-offers/<token>
 | merged-исполнитель        | `409 performer_merged`                |
 | Свой `person_id`          | `409 self_assignment_not_allowed`     |
 
-Для self-assignment: `AUTH-13` привязывает `qa.operator.1` к `person_id_1`, затем повторный вход и `OPS-12` с `performer_id_1`. После проверки отвяжите Person и выпустите новый токен.
 
 #### OPS-13. Публичный просмотр
 
 ```text
-OMS5 get public shift offer
+oms5GetShiftOffer
 ```
 
 `OPS-13` с `offer_token_1`. Ожидается `200`:
@@ -1565,7 +1578,7 @@ OMS5 get public shift offer
 #### OPS-14. Просмотр
 
 ```text
-OMS5 mark public shift offer viewed
+oms5MarkShiftOfferViewed
 ```
 
 `OPS-14` с `offer_token_1`. Ожидается `200`:
@@ -1585,7 +1598,7 @@ SELECT count(*) FROM shift_offer_views WHERE offer_id = '<offer_id>';
 #### OPS-15. Принятие
 
 ```text
-OMS5 accept public shift offer
+oms5AcceptShiftOffer
 ```
 
 `OPS-15` с `offer_token_1`. Ожидается `200`:
@@ -1621,30 +1634,32 @@ SELECT status FROM shift_offers WHERE shift_id = '<shift_id>' ORDER BY sent_at;
 #### OPS-16. Отказ
 
 ```text
-OMS5 decline public shift offer
+oms5DeclineShiftOffer
 ```
 
-Создайте отдельную смену, переведите в `A20_SOURCING`, создайте кампанию с одним исполнителем и вызовите `OPS-16`.
+Создайте отдельную смену через `OPS-08`, сохраните ID как `shift_id_decline` и переведите её в `A20_SOURCING`. Создайте кампанию с одним исполнителем, сохраните токен оффера как `offer_token_decline` и вызовите `OPS-16` с ним.
 
 Ожидается `200`, `offer.status=declined`. Повторный decline возвращает `200` без изменения статуса. Неизвестный token → `404`.
 
 #### Проверка истечения
 
-1. Создайте смену со `starts_at` через 3–5 минут.
+1. Создайте смену со `starts_at` через 3-5 минут и сохраните ID как `shift_id_expire`.
 2. Переведите в `A20_SOURCING`.
-3. Создайте кампанию. `expires_at` равен `starts_at`.
+3. Создайте кампанию и сохраните токен оффера как `offer_token_expire`; `expires_at` должен совпасть с `starts_at`.
 4. Дождитесь `starts_at`.
 5. `OPS-13` → `available=false`, `reason=token_expired`.
 6. `OPS-15` → `409 token_expired`.
 
 ### S8. OMS5: табели, internal API, авто-закрытие, сводка, внешняя статистика
 
-Запросы: `OPS-17..21`.
+Запросы: `AUTH-12`, `OPS-17..23`, а также повторный `OPS-10` для завершения FSM.
+
+Порядок внутри S8: `OPS-18` → `OPS-10` (`A40`…`A90`) → `OPS-20` → `OPS-17` → `OPS-19` → `OPS-21` → `AUTH-12` → `OPS-22` и `OPS-23`.
 
 #### OPS-18. Табель
 
 ```text
-OMS5 create timesheet
+oms5CreateTimesheet
 ```
 
 ```json
@@ -1670,20 +1685,35 @@ OMS5 create timesheet
 | `hours=25`                 | `422`                        |
 | `work_date="2026-13-01"`   | `422`                        |
 
+#### OPS-10. Завершение основной FSM
+
+После accept в S7 основная смена находится в `A30_CHOICE`. Сначала сохраните табель через `OPS-18`, затем продолжите `oms5TransitionShift` по порядку. Не переходите в `A60_SETTLE` до создания табеля: OMS5 включает его данные в completion fact.
+
+| Новый статус | Дополнительно | Ожидание |
+| --- | --- | --- |
+| `A40_EXECUTION` | `reason` | `200` |
+| `A50_VERIFY` | `reason` | `200` |
+| `A60_SETTLE` | `reason` | `200`, completion fact публикуется |
+| `A70_CONFIRM` | `reason` | `200` |
+| `A80_CLOSED` | `close_reason=paid` | `200`, `operations.shift.closed` |
+| `A90_ARCHIVE` | `reason` | `200` |
+
+После `A90` вызовите `oms5GetShiftHistory` и проверьте все переходы от `A00_DRAFT` до `A90_ARCHIVE`. Недопустимые переходы из `OPS-10` проверяйте на этой смене после закрытия.
+
 #### OPS-20. Internal shifts
 
 ```text
-OMS5 list shifts by starts_at for internal reports
+GET http://127.0.0.1:8005/internal/shifts (direct, port-forward)
 ```
 
-`OPS-20` с `internal_shifts_from` и `internal_shifts_to` за ноябрь 2026 и заголовком `X-Service-Token: {{oms5_internal_service_secret}}`. Ожидается `200` и массив смен, отсортированный по `starts_at`, затем по `id`.
+Вызовите endpoint с параметрами `startsAtFrom`/`startsAtTo` и заголовком `X-Service-Token` из `internal_service_token`.
 
 Проверки:
 
 - без `X-Service-Token` → `401 internal_service_token_required`;
 - количество совпадает с числом смен OMS5 за период;
 - поля соответствуют схеме `InternalShift`;
-- нет Kafka-событий от этого endpoint;
+- endpoint не публикует Kafka-события;
 - `startsAtTo < startsAtFrom` → `422 invalid_period`;
 - период больше 366 дней → `422 period_too_large`;
 - отсутствует параметр → `422`.
@@ -1691,20 +1721,20 @@ OMS5 list shifts by starts_at for internal reports
 #### OPS-17. Авто-закрытие
 
 ```text
-OMS5 auto close unfilled shifts after reporting period
+POST http://127.0.0.1:8005/internal/shifts/auto-close-unfilled (direct, port-forward)
 ```
 
 Штатный вызов:
 
 ```powershell
 $internalSecret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oms get secret oms5-secret -o jsonpath='{.data.OMS5_INTERNAL_SERVICE_SECRET}')))
-Invoke-RestMethod -Method Post -Uri 'http://api.oms.test/v1/internal/shifts/auto-close-unfilled' `
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8005/internal/shifts/auto-close-unfilled' `
   -Headers @{ 'X-Service-Token' = $internalSecret }
 ```
 
 Ожидается `200`, `{"closed":[...],"count":N}`. Без заголовка — `401 internal_service_token_required`.
 
-Чтобы проверить фактическое закрытие, создайте смену, переведите в `A20_SOURCING`, затем перенесите её в закрытый отчётный период SQL-фикстурой:
+`OPS-17` закрывает все смены в `A20_SOURCING` без назначения, у которых отчётный период уже закрыт. Проверьте кандидатов заранее и запускайте это только на изолированном наборе данных. Чтобы проверить фактическое закрытие, создайте смену, сохраните ID как `shift_id_autoclose`, затем переведите её в `A20_SOURCING`, затем перенесите её в закрытый отчётный период SQL-фикстурой:
 
 ```sql
 UPDATE shifts
@@ -1721,32 +1751,32 @@ WHERE id = '<shift_id_autoclose>';
 #### OPS-19. Сводка
 
 ```text
-OMS5 operations summary
+oms5OperationsSummary
 ```
 
-`OPS-19` с Bearer-токеном оператора. Ожидается `200`; без токена — `401`, с токеном без operator-роли — `403 operator_role_required`:
+`OPS-19` с Bearer-токеном оператора. Ожидается `200`; без токена — `401`, с токеном без operator-роли — `403 operator_role_required`. Для чистого импорта из раздела 4.5 ожидаются абсолютные значения после стандартного сценария до OPS-19:
 
 ```json
 {
-  "clients": 5,
-  "performers": 3,
-  "shifts": 4,
-  "offerCampaigns": 2,
-  "offers": 3,
+  "clients": 77,
+  "performers": 23,
+  "shifts": 785,
+  "offerCampaigns": 3,
+  "offers": 4,
   "assignments": 1,
   "timesheets": 1
 }
 ```
 
-Значения зависят от прогона. Проверяйте приращение относительно baseline, а не абсолютные числа.
+Счётчики включают baseline: 70 клиентов, 20 исполнителей и 780 смен. Стандартный сценарий до OPS-19 добавляет 7 клиентов, 3 исполнителей, 5 смен, 3 кампании, 4 предложения, 1 назначение и 1 табель. Два исполнителя поступают из OMS2 (`person_id_ready` и `person_id_period`), ещё один создаётся ручной синхронизацией OPS-09. Перед проверкой дождитесь, пока обе новые персоны с профилями появятся в OMS5: проекция асинхронна. Дополнительные негативные сценарии могут увеличить счётчики. На существующих данных сохраните baseline перед прогоном и сверяйте приращение; внешняя смена из OPS-21 создаётся позже и в этих значениях не учтена.
 
 #### OPS-21. Внешняя статистика
 
 ```text
-OMS5 assignment stats for external user organization
+GET http://127.0.0.1:8005/external/assignment-stats (direct, port-forward)
 ```
 
-С токеном `qa.external.1` после выдачи членства и роли. Ожидается `200`:
+Сначала вызовите `OPS-21` с токеном `qa.external.1` до создания смены. Если в организации ещё нет смен, ожидается `200`:
 
 ```json
 {
@@ -1758,20 +1788,20 @@ OMS5 assignment stats for external user organization
 }
 ```
 
-Создайте смену от внешнего пользователя для `external_object_client_id` внутри его организации. Ожидается `201`. Смена для `object_client_id` вне организации → `403 organization_scope_violation`. После этого статистика увеличивает `total_shifts`.
+Для `OPS-21` используйте `Authorization: Bearer` с токеном `qa.external.1`; endpoint не использует `X-Service-Token`. С этим же внешним токеном создайте смену для `external_object_client_id` в открытом периоде; ожидается `201`. Попытка создать смену для `object_client_id` вне организации должна вернуть `403 organization_scope_violation`. Повторите `OPS-21` с токеном `qa.external.1`: `total_shifts` увеличивается на 1. После проверки верните в `access_token` токен администратора.
 
 Негативные проверки:
 
-| Вариант                                   | Ожидание                           |
-| ----------------------------------------- | ---------------------------------- |
-| Без токена                                | `401`                              |
-| Токен оператора                           | `403 external_user_scope_required` |
+| Вариант | Ожидание |
+| --- | --- |
+| Без токена | `401` |
+| Токен оператора | `403 external_user_scope_required` |
 | Токен external_user без `organization_id` | `403 external_user_scope_required` |
 
 #### AUTH-12. Отзыв внешнего членства
 
 ```text
-OMS1 revoke external organization membership
+oms1RevokeExternalMembership
 ```
 
 Выполняется после `OPS-21`, когда проверки внешнего доступа завершены.
@@ -1782,41 +1812,44 @@ OMS1 revoke external organization membership
 
 Ожидается `200`, `status=revoked`, роль `external_user` отозвана. Повтор с теми же значениями — `200`; с другими — `409 external_membership_conflict`.
 
-После отзыва `auth_version` пользователя увеличивается. Старый токен `qa.external.1` возвращает `401 token_revoked` на `AUTH-06`; `OPS-21` с ним возвращает `401`. Это ожидаемо.
+После отзыва AUTH-06 в OMS1 возвращает 401 token_revoked. Запросите OPS-21 со старым токеном и запишите статус: OMS5 проверяет JWT локально и может принять его до истечения срока.
 
 #### OPS-22 и OPS-23. Чтение проекции
 
 **OPS-22**
 ```text
-OMS5 get performer projection by person_id
+GET http://127.0.0.1:8005/internal/performers/by-person/{personId} (direct, port-forward)
 ```
 
 **OPS-23**
 ```text
-OMS5 get performer projection by performer_id
+oms5GetPerformer
 ```
+
+`OPS-22` вызывается напрямую с `X-Service-Token`; `OPS-23` идёт через public Gateway и требует и Bearer JWT, и `X-Service-Token`.
 
 После исправления из 4.3:
 
 - `OPS-22` с `personId` и `X-Service-Token` → `200`, проекция.
-- `OPS-23` с `performerId` (UUID) → `200`, проекция.
+- `OPS-23` с `performerId` (UUID), Bearer и `X-Service-Token` → `200`, проекция.
 - `OPS-22` с `personId="abc"` → `422 validation_error`.
 - `OPS-22` с неизвестным person → `404 performer_not_found`.
 - `OPS-23` с `performerId="abc"` → `422 invalid_uuid_format`.
 - `OPS-23` с неизвестным UUID → `404 performer_not_found`.
+- `OPS-23` без Bearer → `401 invalid_token`.
 - Без `X-Service-Token` → `401 service_token_required`.
-- С JWT из `/v1/auth/service-token` вместо сырого секрета → `401 service_token_required`. JWT здесь не принимается.
+- С JWT из `/auth/service-token` вместо сырого секрета → `401 service_token_required`. JWT здесь не принимается.
 
 ### S9. OMS3: отчёты
 
 Запросы: `RPT-04..07`.
 
-Все четыре endpoint-а требуют `Authorization: Bearer <user token>`; без токена возвращается `401 invalid_token`, с сервисным токеном — `401` (нужен human user). Для `reportType=shifts` OMS3 дополнительно читает OMS5 `/v1/internal/shifts` с `X-Service-Token` из `OMS5_INTERNAL_SERVICE_SECRET` (раздел 4.4).
+Все четыре endpoint-а требуют `Authorization: Bearer <user token>`; без токена возвращается `401 invalid_token`, с сервисным токеном — `401` (нужен human user). Для `reportType=shifts` OMS3 дополнительно читает OMS5 `/internal/shifts` с `X-Service-Token` из `OMS5_INTERNAL_SERVICE_SECRET` (раздел 4.4).
 
 #### RPT-04. Отчёт shifts/XLSX
 
 ```text
-OMS3 start async report generation
+oms3StartReportTask
 ```
 
 ```json
@@ -1830,7 +1863,7 @@ OMS3 start async report generation
 }
 ```
 
-`Idempotency-Key` — UUID. Ожидается `202`, заголовки `Location` и `Retry-After: 5`, тело:
+Idempotency-Key необязателен. Для проверки повторов укажите UUID вручную. Ожидается 202, Location и Retry-After: 5, тело с taskId/statusUrl.
 
 ```json
 {"taskId":"tsk_...","status":"queued","statusUrl":"/v1/report-tasks/tsk_...","createdAt":"..."}
@@ -1841,7 +1874,7 @@ OMS3 start async report generation
 #### RPT-05. Статус
 
 ```text
-OMS3 get report task status
+oms3GetReportTaskStatus
 ```
 
 Опрашивайте `RPT-05` до `status=completed`. Пока `queued` или `running`, ответ содержит `Retry-After: 5`. Ожидается:
@@ -1870,7 +1903,7 @@ FROM report_tasks WHERE task_id = '<taskId>';
 #### RPT-07. Скачивание
 
 ```text
-OMS3 download report result
+oms3DownloadReport
 ```
 
 Ожидается `200`, MIME:
@@ -1902,7 +1935,7 @@ python -c "import openpyxl; wb=openpyxl.load_workbook(r'C:\Temp\shifts.xlsx'); w
 #### RPT-06. Отмена
 
 ```text
-OMS3 cancel report task
+oms3CancelReportTask
 ```
 
 1. Создайте отчёт `reportType="orders"`, `format="xlsx"` (симуляция, файл не создаётся).
@@ -1979,19 +2012,19 @@ Send-QaShiftEvent technical
 
 **RPT-08**
 ```text
-OMS3 List problem Kafka events
+oms3ListReportProblemEvents
 ```
 
 **NTF-05**
 ```text
-OMS4 List problem Kafka events
+oms4ListNotificationProblemEvents
 ```
 
-`GET /v1/reports/problem-events?limit=50` (OMS3) или `GET /v1/notifications/problem-events?limit=50` (OMS4) с `X-Operational-Role: operations`. Ожидается `200`, массив problem events. Если записей больше 50, заголовок `X-Next-Cursor` содержит курсор.
+Используйте ops requests oms3ListReportProblemEvents и oms4ListNotificationProblemEvents с Bearer access_token оператора. Не отправляйте X-Operational-Role; этот заголовок относится к local_header mode, не к текущему контракту.
 
 Проверки:
 
-- без заголовка → `403 Operations role is required`;
+- без Bearer: 401 invalid_token; с user JWT без operator-role: 403 operator_role_required;
 - `limit=0` → `422`;
 - `limit=201` → `422`;
 - `status=unknown` → `422`;
@@ -2005,58 +2038,58 @@ OMS4 List problem Kafka events
 
 **RPT-09**
 ```text
-OMS3 Get problem Kafka event
+oms3GetReportProblemEvent
 ```
 
 **NTF-06**
 ```text
-OMS4 Get problem Kafka event
+oms4GetNotificationProblemEvent
 ```
 
 С `problemEventId` из списка. Для OMS3 используется `GET /v1/reports/problem-events/{problemEventId}`, для OMS4 — `GET /v1/notifications/problem-events/{problemEventId}`. Ожидается `200` и поля `event_id`, `payload`, `error_type`, `error_code`, `status`, `attempt_count`, `consumer_service`, `manual_actions`.
 
-Негативные проверки: неизвестный id → `404 Problem event not found`; без заголовка → `403`.
+Негативные проверки: неизвестный id возвращает 404; без Bearer ожидается 401; с валидным user JWT без operator-role ожидается 403.
 
 #### RPT-10..13 / NTF-07..10. Действия
 
 **RPT-10**
 ```text
-OMS3 Reprocess problem Kafka event
+oms3ReprocessReportProblemEvent
 ```
 
 **RPT-11**
 ```text
-OMS3 Ignore problem Kafka event
+oms3IgnoreReportProblemEvent
 ```
 
 **RPT-12**
 ```text
-OMS3 Send problem Kafka event to manual review
+oms3ManualReviewReportProblemEvent
 ```
 
 **RPT-13**
 ```text
-OMS3 Move problem Kafka event to DLQ
+oms3DlqReportProblemEvent
 ```
 
 **NTF-07**
 ```text
-OMS4 Reprocess problem Kafka event
+oms4ReprocessNotificationProblemEvent
 ```
 
 **NTF-08**
 ```text
-OMS4 Ignore problem Kafka event
+oms4IgnoreNotificationProblemEvent
 ```
 
 **NTF-09**
 ```text
-OMS4 Send problem Kafka event to manual review
+oms4ManualReviewNotificationProblemEvent
 ```
 
 **NTF-10**
 ```text
-OMS4 Move problem Kafka event to DLQ
+oms4MoveNotificationProblemEventToDlq
 ```
 
 Таблица допустимых действий:
@@ -2079,7 +2112,7 @@ OMS4 Move problem Kafka event to DLQ
 4. Повторите действие из недопустимого статуса. Ожидается `409` с кодом `problem_event_not_reprocessable`, `problem_event_not_ignorable`, `problem_event_not_reviewable` или `problem_event_not_dlqable`.
 5. Отправьте пустой `comment`, пробельный `comment` и `comment` длиной 1001 символ. Ожидается `422 comment_required` или `422 comment_too_long`.
 6. Отправьте неизвестный id. Ожидается `404`.
-7. Отправьте запрос без `X-Operational-Role`. Ожидается `403`.
+7. Проверьте авторизацию без Bearer и с user JWT без operator-role: ожидаются 401 и 403 соответственно.
 
 Для успешного `reprocess` нужна строка, у которой причина ошибки устранена. Штатное `store_not_found` снова падает. Создайте событие SQL-фикстурой (функция из `OMS-ADMIN-0001-0003…`, раздел 5.2) со статусом `pending` и payload без `external_store_id=missing`. После `reprocess` статус проходит `retrying` → `resolved`. Проверьте `manual_actions` и audit.
 
@@ -2091,7 +2124,7 @@ OMS4 Move problem Kafka event to DLQ
 
 **NTF-04**
 ```text
-OMS4 queue email notification
+oms4SendEmailNotification
 ```
 
 Требуется `Authorization: Bearer <user token>`. Без токена — `401 invalid_token`, с сервисным токеном — `401` (нужен human user).
@@ -2181,10 +2214,16 @@ kubectl -n oms rollout status deploy/rabbitmq
 
 Проверка:
 
+Если port-forward из раздела 4.3 закрыт, запустите его в отдельном терминале и оставьте открытым:
+
 ```powershell
-# port-forward запускается в отдельном терминале.
-kubectl -n oms port-forward deploy/oms5 8000:80
-curl.exe -s -H "X-Service-Token: $oms2ServiceSecret" "http://127.0.0.1:8000/internal/performers/by-person/<person_id_ready>"
+kubectl -n oms port-forward deploy/oms5 8005:80
+```
+
+В другом терминале выполните запрос:
+
+```powershell
+curl.exe -s -H "X-Service-Token: $oms2ServiceSecret" "http://127.0.0.1:8005/internal/performers/by-person/<person_id_ready>"
 ```
 
 Ожидается `200`, `funnel_stage` совпадает с OMS2, `source_version` не меньше версии события.
@@ -2213,7 +2252,7 @@ FROM performers WHERE person_id = <person_id_ready>;
 
 - `first_booked_at` заполнен;
 - `funnel_stage=PERFORMER_BOOKED_SHIFT`.
-4. Переведите смену в `A60_SETTLE` (`OPS-10`). OMS5 публикует `operations.shift.completed`.
+4. Переход основной смены в `A60_SETTLE` уже выполнен в S8. Не повторяйте его; проверьте публикацию OMS5 события `operations.shift.completed`.
 5. OMS2 увеличивает `completed_shifts_count` до 1 и ставит `PERFORMER_FIRST_SHIFT_COMPLETED`.
 6. Повторите с пятью сменами для стадии `PERFORMER_FIFTH_SHIFT_COMPLETED` (дорого, выполняется по желанию).
 
@@ -2266,127 +2305,126 @@ curl.exe -s "http://localhost:9200/oms-audit-*/_search?q=shift_id:<shift_id>&siz
 
 1. Отзовите роль (`AUTH-08`) или завершите период (`AUTH-10`).
 2. Старый токен возвращает `401 token_revoked` на `AUTH-06`.
-3. OMS2 и OMS5 отклоняют тот же токен через OMS1 `/v1/auth/verify`.
+3. Проверьте старый токен на защищённых endpoint-ах OMS2 и OMS5 и запишите фактический статус; локальная проверка не гарантирует немедленный отказ после изменения auth_version.
 
 Проверка:
 
 ```powershell
 curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
-  http://api.oms.test/v1/people/1/performer-profile
+  http://api.oms.test/v1/people/<person_id_ready>/performer-profile
 ```
 
-Ожидается `401 invalid_token`.
-
+Запишите фактический код ответа. По текущей реализации downstream сервис может принять подписанный JWT до истечения срока действия, так как он не сверяет auth_version с OMS1.
 #### OMS3 → OMS5: отчёт
 
-`RPT-04` за ноябрь 2026 читает `GET /v1/internal/shifts` OMS5. Если OMS5 недоступен, задача переходит в `failed` с ошибкой. Проверьте это, остановив OMS5 на время генерации (разрушительная проверка, выполняется отдельно).
+`RPT-04` за ноябрь 2026 читает `GET /internal/shifts` OMS5. Если OMS5 недоступен, задача переходит в `failed` с ошибкой. Проверьте это, остановив OMS5 на время генерации (разрушительная проверка, выполняется отдельно).
 
 ## 9. Матрица покрытия запросов
 
-Колонка «Положительно» — минимальный ожидаемый результат. Колонка «Ветки и ошибки» — что нужно выполнить дополнительно. Точные имена запросов для поиска в Postman — в блоках кода раздела 8.
+Public-маршруты вызываются через `api_base_url`, ops-маршруты — через `ops_base_url`, прямые внутренние вызовы — через port-forward. В колонке «Запрос» указан operationId Postman; для health и прямых вызовов — метод и путь.
 
 ### 9.1. OMS1 Auth Service
 
-| ID      | Запрос                                                         | Положительно         | Ветки и ошибки                                                          |
-| ------- | -------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------- |
-| AUTH-01 | `GET /health/`                                                 | `200`                | `503` только для `/health/ready/`, если БД недоступна                   |
-| AUTH-02 | `GET /health/live/`                                            | `200`                | —                                                                       |
-| AUTH-03 | `GET /health/ready/`                                           | `200`                | `503`, если БД или Kafka недоступны                                     |
-| AUTH-04 | `POST /v1/auth/token`                                             | `200`, JWT           | `401` неверный пароль/пользователь; `422` пустые поля; вход по телефону |
-| AUTH-05 | `POST /v1/auth/service-token`                                     | `200`, service JWT   | `401` неверный секрет; `422` пустые поля                                |
-| AUTH-06 | `GET /v1/auth/verify`                                             | `200`, роли и scopes | `401` без/битый/истёкший/отозванный токен; `200` для service            |
-| AUTH-07 | `POST /v1/admin/users/{userId}/role-assignments`                  | `201`                | `401`; `403` не admin; `404` user; `409` дубль/context; `422` контекст  |
-| AUTH-08 | `POST /v1/admin/role-assignments/{assignmentId}/revoke`           | `200`                | `404`; `409 last_administrator`; `422`; повтор возвращает `200`         |
-| AUTH-09 | `POST /v1/admin/users/{userId}/operator-employment-periods`       | `201`                | `404`; `409` активный период; `422` позиция/даты/номер                  |
-| AUTH-10 | `POST /v1/admin/operator-employment-periods/{periodId}/terminate` | `200`                | `404`; `409` другое значение; `422` дата; повтор идемпотентен           |
-| AUTH-11 | `POST /v1/admin/users/{userId}/external-memberships`              | `201`                | `404`; `409` активное членство; `422` период                            |
-| AUTH-12 | `POST /v1/admin/external-memberships/{membershipId}/revoke`       | `200`                | `404`; `409` другое значение; `422`; повтор идемпотентен                |
-| AUTH-13 | `PUT /v1/admin/users/{userId}/performer-link`                     | `200`, `person_id`   | `409 person_account_conflict`; `422`; `401` старый токен после смены    |
+| ID | Плоскость | Запрос | Положительно | Ветки и ошибки |
+| --- | --- | --- | --- | --- |
+| AUTH-01 | Ops | `GET /oms1/health` | `200` | — |
+| AUTH-02 | Ops | `GET /oms1/health/live` | `200` | — |
+| AUTH-03 | Ops | `GET /oms1/health/ready` | `200` | `503`, если недоступны БД, Kafka или JWT signing key |
+| AUTH-04 | Public | `oms1UserToken` — `POST /v1/auth/token` | `200`, JWT | `401 invalid_token`; `422` пустые поля; вход по телефону без verified login method |
+| AUTH-05 | Direct | `POST /auth/service-token` | `200`, service JWT | `401 invalid_token`; `422` пустой `client_secret` |
+| AUTH-06 | Direct | `GET /auth/verify` | `200`, user или service claims | `401 invalid_token`; `401 token_revoked` |
+| AUTH-07 | Ops | `oms1CreateRoleAssignment` — `POST /v1/users/{userId}/role-assignments` | `201`, `status=active` | `401`; `403` не admin; `404` user; `409 role_assignment_already_active`; `409 role_context_not_active`; `422 invalid_role_context` |
+| AUTH-08 | Ops | `oms1RevokeRoleAssignment` — `POST /v1/role-assignments/{assignmentId}/revoke` | `200`, `status=revoked` | `401`; `403`; `404`; `409 last_administrator`; `422`; повтор возвращает `200` |
+| AUTH-09 | Ops | `oms1CreateOperatorEmploymentPeriod` — `POST /v1/users/{userId}/operator-employment-periods` | `201`, период и назначение | `401`; `403`; `404`; `409 operator_employment_already_active`; `422 invalid_position_code`; `422 invalid_period`; `422 validation_error` |
+| AUTH-10 | Ops | `oms1TerminateOperatorEmploymentPeriod` — `POST /v1/operator-employment-periods/{periodId}/terminate` | `200`, `status=terminated` | `401`; `403`; `404`; `409 operator_employment_period_conflict`; `422`; повтор с теми же значениями идемпотентен |
+| AUTH-11 | Ops | `oms1CreateExternalMembership` — `POST /v1/users/{userId}/external-memberships` | `201`, `membership_id` | `401`; `403`; `404`; `409 external_membership_already_active`; `422 invalid_period` |
+| AUTH-12 | Ops | `oms1RevokeExternalMembership` — `POST /v1/external-memberships/{membershipId}/revoke` | `200`, `status=revoked` | `401`; `403`; `404`; `409 external_membership_conflict`; `422`; повтор с теми же значениями возвращает `200` |
+| AUTH-13 | Ops | `oms1SetPerformerLink` — `PUT /v1/users/{userId}/performer-link` | `200`, `person_id` | `401`; `403`; `404`; `409 person_account_conflict`; `422 validation_error`; старый токен после изменения возвращает `401 token_revoked` |
 
 ### 9.2. OMS2 Employee Service
 
-| ID     | Запрос                                                                    | Положительно                 | Ветки и ошибки                                                         |
-| ------ | ------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
-| EMP-01 | `GET /health/`                                                            | `200`                        | —                                                                      |
-| EMP-02 | `GET /health/live/`                                                       | `200`                        | —                                                                      |
-| EMP-03 | `GET /health/ready/`                                                      | `200`                        | `503` при недоступной БД/PostGIS                                       |
-| EMP-07 | `POST /v1/people`                                                     | `201`, `person_id`           | `422` поля; `409` idempotency reuse; `422` нет ключа                   |
-| EMP-08 | `POST /v1/people/{personId}/documents`                                | `201`, pending               | `422` тип/даты/страна; `404` person; idempotency                       |
-| EMP-09 | `POST /v1/people/{personId}/documents/{documentId}/verify`            | `200`, verified              | `404`; `409` другое решение; `409` identity conflict; `422`            |
-| EMP-10 | `POST /v1/people/{personId}/documents/{documentId}/replace`           | `200`, replaced              | `404`; `409` не active/verified; `422` дата/документ                   |
-| EMP-11 | `POST /v1/people/{personId}/identifiers`                              | `201`, pending               | `422` checksum/страна/тип; `404` person                                |
-| EMP-12 | `POST /v1/people/{personId}/identifiers/{identifierId}/verify`        | `200`, verified              | `404`; `409` другое решение/конфликт; `200 linked_existing_person`     |
-| EMP-13 | `POST /v1/people/{personId}/legal-name-changes`                       | `200`, `name_version=2`      | `422` source document; `404` source; `409` history; `422` reason       |
-| EMP-14 | `POST /v1/people/{duplicatePersonId}/merge`                           | `200`, merged                | `404`; `409` already merged/self/conflict/active periods; `422` reason |
-| EMP-15 | `PUT /v1/people/{personId}/performer-profile`                         | `201` create, `200` update   | `422` нет engagement_type/поля; `409` person merged                    |
-| EMP-16 | `GET /v1/people/{personId}/performer-profile`                         | `200`, arrays                | `404`; `401`; `200` manager/supervisor                                 |
-| EMP-17 | `POST /v1/people/{personId}/performer-profile/engagement-type/verify` | `200`, verified              | `404` profile; `409` already; `422` decision/reason                    |
-| EMP-18 | `POST /v1/people/{personId}/work-periods`                             | `201`, active                | `409` profile/active period/personnel; `422` даты/тип                  |
-| EMP-19 | `POST /v1/work-periods/{workPeriodId}/terminate`                      | `200`, terminated            | `404`; `409` другое значение; `422` дата                               |
-| EMP-20 | `POST /v1/people/{personId}/addresses`                                | `201`                        | `409 registration/primary/merged`; `422` тип/координаты/страна; `404`  |
-| EMP-21 | `GET /v1/people/{personId}/addresses`                                 | `200`, сортировка            | `404`; `401`; `200` manager/supervisor                                 |
-| EMP-22 | `POST /v1/people/{personId}/addresses/{addressId}/set-primary`        | `200`                        | `404`; `422` registration; `422` is_primary                            |
+| ID | Плоскость | Запрос | Положительно | Ветки и ошибки |
+| --- | --- | --- | --- | --- |
+| EMP-01 | Ops | `GET /oms2/health/` | `200` | — |
+| EMP-02 | Ops | `GET /oms2/health/live/` | `200` | — |
+| EMP-03 | Ops | `GET /oms2/health/ready/` | `200` | `503`, если БД, Kafka или `personal_data_keys` недоступны |
+| EMP-07 | Public | `oms2CreatePerson` — `POST /v1/people` | `201`, `person_id` | `401`; `403`; `409 idempotency_key_reused`; `422` поля; `422 idempotency_key_required` |
+| EMP-08 | Public | `oms2CreatePersonDocument` — `POST /v1/people/{personId}/documents` | `201`, `pending` | `401`; `403`; `404 person_not_found`; `422 invalid_document`; `409 idempotency_key_reused`; `422 idempotency_key_required` |
+| EMP-09 | Public | `oms2VerifyPersonDocument` — `POST /v1/people/{personId}/documents/{documentId}/verify` | `200`, `verified` | `401`; `403`; `404`; `409 document_not_verified`; `409` identity conflict; `422` |
+| EMP-10 | Public | `oms2ReplacePersonDocument` — `POST /v1/people/{personId}/documents/{documentId}/replace` | `200`, `replaced` | `401`; `403`; `404`; `409 replacement_document_invalid`; `422` |
+| EMP-11 | Public | `oms2CreatePersonIdentifier` — `POST /v1/people/{personId}/identifiers` | `201`, `pending` | `401`; `403`; `404`; `422 invalid_identifier`; `409 idempotency_key_reused`; `422 idempotency_key_required` |
+| EMP-12 | Public | `oms2VerifyPersonIdentifier` — `POST /v1/people/{personId}/identifiers/{identifierId}/verify` | `200`, `verified` | `401`; `403`; `404`; `409 identifier_identity_conflict`; `200 linked_existing_person` |
+| EMP-13 | Public | `oms2ChangeLegalName` — `POST /v1/people/{personId}/legal-name-changes` | `200`, `name_version=2` | `401`; `403`; `404`; `409 name_history_conflict`; `422 source_document_required`; `422 validation_error`; `409 idempotency_key_reused`; `422 idempotency_key_required` |
+| EMP-14 | Public | `oms2MergePeople` — `POST /v1/people/{duplicatePersonId}/merge` | `200`, `merged` | `401`; `403`; `404`; `409 person_already_merged`; `409 person_merge_conflict`; `422 validation_error`; `409 idempotency_key_reused`; `422 idempotency_key_required` |
+| EMP-15 | Public | `oms2UpsertPerformerProfile` — `PUT /v1/people/{personId}/performer-profile` | `201` create, `200` update | `401`; `403`; `404`; `409 person_already_merged`; `422 engagement_type_not_selected`; `422 invalid_engagement_type` |
+| EMP-16 | Public | `oms2GetPerformerProfile` — `GET /v1/people/{personId}/performer-profile` | `200`, массивы профиля | `401`; `403`; `404 person_not_found`; `404 performer_profile_not_found` |
+| EMP-17 | Public | `oms2VerifyEngagementType` — `POST /v1/people/{personId}/performer-profile/engagement-type/verify` | `200`, `verified` | `401`; `403`; `404`; `409 engagement_type_already_validated`; `422` |
+| EMP-18 | Public | `oms2CreatePerformerWorkPeriod` — `POST /v1/people/{personId}/work-periods` | `201`, `active` | `401`; `403`; `409 performer_profile_required`; `409 active_work_period_exists`; `409 work_period_conflict`; `422 engagement_type_mismatch`; `422` |
+| EMP-19 | Public | `oms2TerminatePerformerWorkPeriod` — `POST /v1/work-periods/{workPeriodId}/terminate` | `200`, `terminated` | `401`; `403`; `404 work_period_not_found`; `409`; `422`; повтор с теми же значениями идемпотентен |
+| EMP-20 | Public | `oms2CreatePersonAddress` — `POST /v1/people/{personId}/addresses` | `201` | `401`; `403`; `404`; `409 registration_address_exists`; `409 primary_work_address_exists`; `409 person_already_merged`; `422 invalid_address_type` |
+| EMP-21 | Public | `oms2ListPersonAddresses` — `GET /v1/people/{personId}/addresses` | `200`, сортировка | `401`; `403`; `404` |
+| EMP-22 | Public | `oms2SetPrimaryPersonAddress` — `POST /v1/people/{personId}/addresses/{addressId}/set-primary` | `200` | `401`; `403`; `404`; `422 invalid_address_type` |
 
 ### 9.3. OMS3 Report Service
 
-| ID     | Запрос                                       | Положительно                     | Ветки и ошибки                                        |
-| ------ | -------------------------------------------- | -------------------------------- | ----------------------------------------------------- |
-| RPT-01 | `GET /health/`                               | `200`                            | —                                                     |
-| RPT-02 | `GET /health/live/`                          | `200`                            | —                                                     |
-| RPT-03 | `GET /health/ready/`                         | `200`                            | `503` при недоступной БД/Kafka                        |
-| RPT-04 | `POST /v1/report-tasks`                  | `202`, `Location`, `Retry-After` | `401`; `422` format/даты/366 дней; idempotency        |
-| RPT-05 | `GET /v1/report-tasks/{taskId}`          | `200`, queued/running/completed  | `401`; `404`; `Retry-After`                           |
-| RPT-06 | `DELETE /v1/report-tasks/{taskId}`       | `204`                            | `401`; `404`; `409` completed/cancelled               |
-| RPT-07 | `GET /v1/report-tasks/{taskId}/download` | `200` XLSX                       | `401`; `404`; `409` not ready; `410` expired          |
-| RPT-08 | `GET /v1/reports/problem-events`                  | `200`, cursor                    | `403`; `422` фильтры/limit/cursor                     |
-| RPT-09 | `GET /v1/reports/problem-events/{problemEventId}` | `200`, карточка                  | `403`; `404`                                          |
-| RPT-10 | `POST .../reprocess`                         | `200`, retrying/resolved         | `403`; `404`; `409` статус/in progress; `422` comment |
-| RPT-11 | `POST .../ignore`                            | `200`, ignored                   | `403`; `404`; `409`; `422` comment                    |
-| RPT-12 | `POST .../manual-review`                     | `200`, manual_review             | `403`; `404`; `409`; `422` comment                    |
-| RPT-13 | `POST .../dlq`                               | `200`, dlq                       | `403`; `404`; `409`; `422` comment                    |
+| ID | Плоскость | Запрос | Положительно | Ветки и ошибки |
+| --- | --- | --- | --- | --- |
+| RPT-01 | Ops | `GET /oms3/health/` | `200` | — |
+| RPT-02 | Ops | `GET /oms3/health/live/` | `200` | — |
+| RPT-03 | Ops | `GET /oms3/health/ready/` | `200` | `503`, если БД или Kafka недоступны |
+| RPT-04 | Public | `oms3StartReportTask` — `POST /v1/report-tasks` | `202`, `Location`, `Retry-After: 5` | `401`; `422` формат/даты/период; необязательный `Idempotency-Key` |
+| RPT-05 | Public | `oms3GetReportTaskStatus` — `GET /v1/report-tasks/{taskId}` | `200`, `queued`/`running`/`completed` | `401`; `404`; `Retry-After` |
+| RPT-06 | Public | `oms3CancelReportTask` — `DELETE /v1/report-tasks/{taskId}` | `204` | `401`; `404`; `409` completed/cancelled |
+| RPT-07 | Public | `oms3DownloadReport` — `GET /v1/report-tasks/{taskId}/download` | `200`, XLSX | `401`; `404`; `409 Report is not ready`; `410 Report file expired` |
+| RPT-08 | Ops | `oms3ListReportProblemEvents` — `GET /v1/reports/problem-events` | `200`, cursor | `401`; `403`; `422` фильтры/limit/cursor |
+| RPT-09 | Ops | `oms3GetReportProblemEvent` — `GET /v1/reports/problem-events/{problemEventId}` | `200`, карточка | `401`; `403`; `404` |
+| RPT-10 | Ops | `oms3ReprocessReportProblemEvent` — `POST /v1/reports/problem-events/{problemEventId}/reprocess` | `200`, `retrying`/`resolved` | `401`; `403`; `404`; `409 problem_event_not_reprocessable`; `422` comment |
+| RPT-11 | Ops | `oms3IgnoreReportProblemEvent` — `POST /v1/reports/problem-events/{problemEventId}/ignore` | `200`, `ignored` | `401`; `403`; `404`; `409 problem_event_not_ignorable`; `422` comment |
+| RPT-12 | Ops | `oms3ManualReviewReportProblemEvent` — `POST /v1/reports/problem-events/{problemEventId}/manual-review` | `200`, `manual_review` | `401`; `403`; `404`; `409 problem_event_not_reviewable`; `422` comment |
+| RPT-13 | Ops | `oms3DlqReportProblemEvent` — `POST /v1/reports/problem-events/{problemEventId}/dlq` | `200`, `dlq` | `401`; `403`; `404`; `409 problem_event_not_dlqable`; `422` comment |
 
 ### 9.4. OMS4 Notification Service
 
-| ID     | Запрос                                       | Положительно    | Ветки и ошибки                                     |
-| ------ | -------------------------------------------- | --------------- | -------------------------------------------------- |
-| NTF-01 | `GET /health/`                               | `200`           | —                                                  |
-| NTF-02 | `GET /health/live/`                          | `200`           | —                                                  |
-| NTF-03 | `GET /health/ready/`                         | `200`           | `503` при недоступном RabbitMQ                     |
-| NTF-04 | `POST /v1/notifications/email`                  | `200`, queued   | `401`; `422` email/поля; `503` RabbitMQ; retry/DLQ |
-| NTF-05 | `GET /v1/notifications/problem-events`    | `200`, cursor   | `403`; `422` фильтры/limit/cursor                  |
-| NTF-06 | `GET /v1/notifications/problem-events/{problemEventId}` | `200`, карточка | `403`; `404`                          |
-| NTF-07 | `POST .../reprocess`                         | `200`           | `403`; `404`; `409`; `422` comment                 |
-| NTF-08 | `POST .../ignore`                            | `200`           | `403`; `404`; `409`; `422` comment                 |
-| NTF-09 | `POST .../manual-review`                     | `200`           | `403`; `404`; `409`; `422` comment                 |
-| NTF-10 | `POST .../dlq`                               | `200`           | `403`; `404`; `409`; `422` comment                 |
+| ID | Плоскость | Запрос | Положительно | Ветки и ошибки |
+| --- | --- | --- | --- | --- |
+| NTF-01 | Ops | `GET /oms4/health/` | `200` | — |
+| NTF-02 | Ops | `GET /oms4/health/live/` | `200` | — |
+| NTF-03 | Ops | `GET /oms4/health/ready/` | `200` | `503`, если БД или Kafka недоступны; RabbitMQ и SMTP не проверяются |
+| NTF-04 | Public | `oms4SendEmailNotification` — `POST /v1/notifications/email` | `200`, `queued` | `401`; `422` email/поля; `503 Email command queue is unavailable`; retry/DLQ |
+| NTF-05 | Ops | `oms4ListNotificationProblemEvents` — `GET /v1/notifications/problem-events` | `200`, cursor | `401`; `403`; `422` фильтры/limit/cursor |
+| NTF-06 | Ops | `oms4GetNotificationProblemEvent` — `GET /v1/notifications/problem-events/{problemEventId}` | `200`, карточка | `401`; `403`; `404` |
+| NTF-07 | Ops | `oms4ReprocessNotificationProblemEvent` — `POST /v1/notifications/problem-events/{problemEventId}/reprocess` | `200`, `retrying`/`resolved` | `401`; `403`; `404`; `409`; `422` comment |
+| NTF-08 | Ops | `oms4IgnoreNotificationProblemEvent` — `POST /v1/notifications/problem-events/{problemEventId}/ignore` | `200`, `ignored` | `401`; `403`; `404`; `409`; `422` comment |
+| NTF-09 | Ops | `oms4ManualReviewNotificationProblemEvent` — `POST /v1/notifications/problem-events/{problemEventId}/manual-review` | `200`, `manual_review` | `401`; `403`; `404`; `409`; `422` comment |
+| NTF-10 | Ops | `oms4MoveNotificationProblemEventToDlq` — `POST /v1/notifications/problem-events/{problemEventId}/dlq` | `200`, `dlq` | `401`; `403`; `404`; `409`; `422` comment |
 
 ### 9.5. OMS5 Operations Service
 
-| ID     | Запрос                                      | Положительно           | Ветки и ошибки                                                                                            |
-| ------ | ------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------- |
-| OPS-01 | `GET /health`                               | `200`                  | —                                                                                                         |
-| OPS-02 | `GET /health/live`                          | `200`                  | —                                                                                                         |
-| OPS-03 | `GET /health/ready`                         | `200`                  | `503` при недоступной БД                                                                                  |
-| OPS-04 | `GET /health/`                              | `200`                  | —                                                                                                         |
-| OPS-05 | `GET /health/live/`                         | `200`                  | —                                                                                                         |
-| OPS-06 | `GET /health/ready/`                        | `200`                  | `503`                                                                                                     |
-| OPS-07 | `POST /v1/clients`                             | `201`                  | `401`; `403` operator; `404` parent; `422` иерархия/тип/координаты                                        |
-| OPS-08 | `POST /v1/shifts`                              | `201`, `A00_DRAFT`     | `401`; `403` scope; `404` client; `422` тип/интервал; `409` период                                        |
-| OPS-09 | `POST /internal/performers/sync`               | `200`, проекция        | `401`; `422` person; версии; не публикуется на API host                                                   |
-| OPS-10 | `POST /v1/shifts/{shiftId}/transition`         | `200`, shift+history   | `404`; `409` переход; `422` close_reason; `401/403`                                                       |
-| OPS-11 | `GET /v1/shifts/{shiftId}/history`             | `200`, массив          | `404`                                                                                                     |
-| OPS-12 | `POST /v1/shifts/{shiftId}/offer-campaigns`    | `200`, campaign+offers | `404` shift/performer; `409` sourcing/ready/merged/inactive/self; `422`; `public_url` содержит `/v1/public/` |
-| OPS-13 | `GET /v1/public/shift-offers/{token}`          | `200`, available       | `404`; `available=false` с причиной                                                                       |
-| OPS-14 | `POST /v1/public/shift-offers/{token}/viewed`  | `200`, logged          | `404`; повтор логирует                                                                                    |
-| OPS-15 | `POST /v1/public/shift-offers/{token}/accept`  | `200`, won+assignment  | `404`; `409` lost/expired/not sourcing/not ready                                                          |
-| OPS-16 | `POST /v1/public/shift-offers/{token}/decline` | `200`, declined        | `404`; повтор идемпотентен                                                                                |
-| OPS-17 | `POST /v1/internal/shifts/auto-close-unfilled` | `200`, count           | `401` без `X-Service-Token`; закрывает только `A20` после периода                                         |
-| OPS-18 | `POST /v1/timesheets`                          | `200`, submitted       | `401`; `403` operator; `404` shift/performer; `422` hours/date                                            |
-| OPS-19 | `GET /v1/operations/summary`                   | `200`, counts          | `401`; `403` operator                                                                                     |
-| OPS-20 | `GET /v1/internal/shifts`                      | `200`, сортировка      | `401` без `X-Service-Token`; `422` period/366/параметры                                                   |
-| OPS-21 | `GET /v1/external/assignment-stats`            | `200`, counts          | `401`; `403` operator/no org                                                                              |
-| OPS-22 | `GET /internal/performers/by-person/{personId}` | `200`, проекция       | `401`; `404`; `422`; не публикуется на API host                                                           |
-| OPS-23 | `GET /v1/performers/{performerId}`             | `200`, проекция        | `401` без JWT или service token; `404`; `422` UUID                                                       |
+| ID | Плоскость | Запрос | Положительно | Ветки и ошибки |
+| --- | --- | --- | --- | --- |
+| OPS-01 | Ops | `GET /oms5/health` | `200` | — |
+| OPS-02 | Ops | `GET /oms5/health/live` | `200` | — |
+| OPS-03 | Ops | `GET /oms5/health/ready` | `200` | `503`, если БД или Kafka недоступны |
+| OPS-04 | Ops | `GET /oms5/health/` | `200` | — |
+| OPS-05 | Ops | `GET /oms5/health/live/` | `200` | — |
+| OPS-06 | Ops | `GET /oms5/health/ready/` | `200` | `503`, если БД или Kafka недоступны |
+| OPS-07 | Public | `oms5CreateClient` — `POST /v1/clients` | `201` | `401`; `403 operator_role_required`; `404 client_not_found`; `422 invalid_parent_type`; `422` тип/координаты |
+| OPS-08 | Public | `oms5CreateShift` — `POST /v1/shifts` | `201`, `A00_DRAFT` | `401`; `403 organization_scope_violation`; `404 client_not_found`; `422 invalid_client_type`; `422`; `409 reporting_period_closed` |
+| OPS-09 | Direct | `POST /internal/performers/sync` | `200`, проекция | `401 service_token_required`; `422` person/version; поле `employee_id` игнорируется |
+| OPS-10 | Public | `oms5TransitionShift` — `POST /v1/shifts/{shiftId}/transition` | `200`, shift и history | `401`; `403 operator_role_required`; `404`; `409 invalid_shift_transition`; `422` close_reason |
+| OPS-11 | Public | `oms5GetShiftHistory` — `GET /v1/shifts/{shiftId}/history` | `200`, массив | `404`; Bearer не требуется |
+| OPS-12 | Public | `oms5CreateOfferCampaign` — `POST /v1/shifts/{shiftId}/offer-campaigns` | `200`, campaign и offers | `401`; `403`; `404`; `409 shift_not_sourcing`; `409 performer_not_ready`; `409 performer_inactive`; `409 performer_merged`; `409 self_assignment_not_allowed`; `422`; расхождение `public_url` из раздела 5 |
+| OPS-13 | Public | `oms5GetShiftOffer` — `GET /v1/shift-offers/{token}` | `200`, `available=true` | `404 offer_token_not_found`; `available=false` с `reason` |
+| OPS-14 | Public | `oms5MarkShiftOfferViewed` — `POST /v1/shift-offers/{token}/viewed` | `200`, `logged` | `404`; повтор логирует ещё один просмотр |
+| OPS-15 | Public | `oms5AcceptShiftOffer` — `POST /v1/shift-offers/{token}/accept` | `200`, `won` и assignment | `404`; `409 offer_lost`; `409 token_expired`; `409 shift_not_sourcing`; `409 performer_not_ready` |
+| OPS-16 | Public | `oms5DeclineShiftOffer` — `POST /v1/shift-offers/{token}/decline` | `200`, `declined` | `404`; повтор идемпотентен |
+| OPS-17 | Direct | `POST /internal/shifts/auto-close-unfilled` | `200`, `count` | `401` без `OMS5_INTERNAL_SERVICE_SECRET`; закрывает все подходящие `A20_SOURCING` |
+| OPS-18 | Public | `oms5CreateTimesheet` — `POST /v1/timesheets` | `200`, `submitted` | `401`; `403 operator_role_required`; `404` shift/performer; `422` hours/date |
+| OPS-19 | Ops | `oms5OperationsSummary` — `GET /v1/operations/summary` | `200`, counts | `401`; `403 operator_role_required` |
+| OPS-20 | Direct | `GET /internal/shifts` | `200`, смены за период | `401 internal_service_token_required`; `422 invalid_period`; `422 period_too_large`; `422` без параметра |
+| OPS-21 | Direct | `GET /external/assignment-stats` | `200`, counts | `401`; `403 external_user_scope_required` |
+| OPS-22 | Direct | `GET /internal/performers/by-person/{personId}` | `200`, проекция | `401 service_token_required`; `404 performer_not_found`; `422 validation_error` |
+| OPS-23 | Public | `oms5GetPerformer` — `GET /v1/performers/{performerId}` | `200`, проекция | `401 invalid_token`; `401 service_token_required`; `404`; `422 invalid_uuid_format` |
 
 ## 10. Проверки в PostgreSQL и Kafka
 
@@ -2468,6 +2506,12 @@ FROM shift_assignments WHERE shift_id = '<shift_id>';
 SELECT id, shift_id, performer_id, status, expires_at, responded_at
 FROM shift_offers WHERE shift_id = '<shift_id>' ORDER BY sent_at;
 
+SELECT id, shift_id, status, created_by_user_id, created_by_person_id, created_at
+FROM offer_campaigns WHERE shift_id = '<shift_id>';
+
+SELECT offer_id, viewed_at, ip_address, user_agent
+FROM shift_offer_views WHERE offer_id = '<offer_id>' ORDER BY viewed_at;
+
 SELECT id, performer_id, shift_id, work_date, hours, status
 FROM timesheets ORDER BY created_at DESC LIMIT 10;
 
@@ -2500,17 +2544,17 @@ kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-consumer-groups.sh
 
 Прогон считается выполненным, если:
 
-1. Все 78 запросов из раздела 9 выполнены хотя бы в положительном сценарии.
-2. Для каждого запроса выполнена хотя бы одна негативная или ветвевая проверка из колонки «Ветки и ошибки».
-3. Нет неожиданных `5xx`. Плановые `503` при остановке зависимостей зафиксированы и восстановлены.
+1. Выполнен положительный сценарий для 53 public/ops запросов, семи прямых внутренних endpoint-ов и всех health QA ID.
+2. Для каждого public/ops запроса и внутреннего endpoint-а выполнены положительный сценарий и предусмотренные ветви; для health выполнены базовые и изолированные readiness-проверки.
+3. Неожиданных `5xx` нет. Плановые `503` при остановке зависимостей зафиксированы и восстановлены.
 4. Side effects подтверждены в PostgreSQL и Kafka для:
-   - создания Person, документов, идентификаторов, профиля, периода работы;
-   - создания клиента, смены, кампании, предложения, назначения, табеля;
+   - создания Person, документов, идентификаторов, профиля и периода работы;
+   - создания клиента, смены, кампании, предложения, назначения и табеля;
    - переходов смены и истории;
    - отчёта shifts и скачивания XLSX;
    - email-доставки;
    - problem events и ручных действий.
-5. Сквозные проверки S12 прошли: проекция OMS2 → OMS5, факты OMS5 → OMS2, события OMS5 → OMS3/OMS4, отзыв доступа OMS1 → OMS2/OMS5.
+5. Межсервисные проекции, факты и события проверены; отдельно записано фактическое распространение отзыва JWT.
 6. Все расхождения записаны в дефект-лог с идентификатором запроса, временем, телом ответа и корреляцией.
 
 ## 12. Дефект-лог
@@ -2518,7 +2562,6 @@ kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-consumer-groups.sh
 ```markdown
 | ID | Запрос | Ожидание | Факт | Воспроизведение | Severity | Статус |
 | --- | --- | --- | --- | --- | --- | --- |
-| QA-001 | OPS-22 | 200 | 200 | 4.3, секрет добавлен и проверен | blocker | closed |
 ```
 
 Severity:
@@ -2537,18 +2580,23 @@ Severity:
 
 ```sql
 -- OMS5: только клиенты, созданные этим сценарием.
--- Импортированные клиенты QA-STORE-* сюда не входят.
+-- Замените <run> своим суффиксом и проверьте список ID перед удалением; импорт QA-STORE-* сюда не входит.
 CREATE TEMP TABLE qa_cleanup_clients AS
 SELECT id FROM clients
-WHERE external_id LIKE 'QA-HEAD-%'
-   OR external_id LIKE 'QA-DIV-%'
-   OR external_id LIKE 'QA-OBJ-%'
-   OR external_id LIKE 'QA-AUTO-%'
-   OR external_id LIKE 'QA-EXT-%';
-
-DELETE FROM timesheets WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
-DELETE FROM shift_offers WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
+WHERE external_id IN (
+    'QA-HEAD-<run>',
+    'QA-DIV-<run>',
+    'QA-OBJ-<run>',
+    'QA-AUTO-<run>',
+    'QA-EXT-<run>',
+    'QA-EXT-DIV-<run>',
+    'QA-EXT-OBJ-<run>'
+);
 DELETE FROM shift_assignments WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
+DELETE FROM timesheets WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
+DELETE FROM shift_offer_views WHERE offer_id IN (SELECT id FROM shift_offers WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients)));
+DELETE FROM shift_offers WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
+DELETE FROM offer_campaigns WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
 DELETE FROM shift_status_history WHERE shift_id IN (SELECT id FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients));
 DELETE FROM shifts WHERE client_id IN (SELECT id FROM qa_cleanup_clients);
 DELETE FROM clients WHERE id IN (SELECT id FROM qa_cleanup_clients);
@@ -2566,18 +2614,18 @@ DELETE FROM clients WHERE id IN (SELECT id FROM qa_cleanup_clients);
 - `qa.external.1` без активной роли и членства;
 - смены, которые использовались для auto-close, не нужны.
 
-## 14. Быстрый чек-лист перед стартом
+## 14. Чек-лист подготовки и прогона
 
 - [ ] `kubectl` на `kind-oms-cluster`.
 - [ ] Все workload `Ready`.
 - [ ] Gateway отвечает `200` на пяти health.
 - [ ] `OMS2_SERVICE_SECRET` добавлен в `oms5-secret`, OMS5 перезапущен.
 - [ ] `OMS5_INTERNAL_SERVICE_SECRET` добавлен в `oms3-secret` и `oms5-secret`, оба сервиса перезапущены.
-- [ ] `oms2_service_secret` и `oms5_internal_service_secret` заполнены в Postman.
-- [ ] Контрактная коллекция импортирована, path-переменные заполняются по шагам.
+- [ ] `service_token` и `internal_service_token` заполнены сырыми секретами OMS2 и OMS5.
+- [ ] Public и ops коллекции импортированы; Path Variables заполняются по шагам.
 - [ ] `qa.operator.1` и `qa.operator.2` получают токены.
-- [ ] `person_id_ready` и два готовых `performer_id` известны.
-- [ ] `head_client_id`, `division_client_id`, `object_client_id` созданы.
+- [ ] К нужным шагам сохранены `person_id_ready` и `person_id_period` (S4-S5), `person_id_manual_sync` (OPS-09) и два готовых `performer_id` (S7).
+- [ ] Перед AUTH-11 и OPS-08 созданы все семь клиентов: `head_client_id`, `division_client_id`, `object_client_id`, `autonomous_object_client_id`, `external_org_client_id`, `external_division_client_id`, `external_object_client_id`.
 - [ ] MailHog и RabbitMQ доступны.
 - [ ] Kafka topic-и и consumer groups на месте.
 - [ ] Записан baseline счётчиков OMS1/OMS2/OMS5.
