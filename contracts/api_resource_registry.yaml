@@ -87,7 +87,7 @@ families:
     owner: OMS5
     major: 1
     plane: public
-    auth_mode: user_jwt
+    auth_mode: user_jwt_and_service_token
     public_prefixes:
       - /v1/performers
     backend_prefixes:
@@ -136,6 +136,7 @@ families:
       - /operations
     spec_source: OMS5/api/openapi.yaml
 internal_prefixes:
+  - /internal/performers
   - /internal/shifts
   - /external/assignment-stats
   - /auth/service-token
@@ -144,8 +145,6 @@ internal_prefixes:
   - /v1/external
   - /v1/auth/service-token
   - /v1/auth/verify
-  - /v1/performers/sync
-  - /v1/performers/by-person
   - /oms1/health
   - /oms2/health
   - /oms3/health

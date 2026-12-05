@@ -2191,9 +2191,10 @@
       "get": {
         "operationId": "oms5GetPerformer",
         "summary": "OMS5 get performer projection by performer_id",
-        "description": "Внутренний endpoint для OMS2, OMS3 и отчётов. Service token передаётся в заголовке X-Service-Token, как в POST /v1/performers/sync. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профиль возвращается с заполненным merged_into_performer_id.",
+        "description": "Публичное чтение операционной проекции исполнителя OMS5. Требует одновременно пользовательский Bearer JWT OMS1 и service token OMS2 в заголовке X-Service-Token. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профиль возвращается с заполненным merged_into_performer_id.",
         "security": [
           {
+            "bearerAuth": [],
             "serviceTokenAuth": []
           }
         ],
@@ -2297,7 +2298,7 @@
         "x-oms-owner": "OMS5",
         "x-oms-api-family": "performers",
         "x-oms-plane": "public",
-        "x-auth-mode": "service_only"
+        "x-auth-mode": "user_jwt_and_service_token"
       }
     },
     "/v1/shifts": {

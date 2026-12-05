@@ -95,6 +95,82 @@ class OpenApiBundleTest(unittest.TestCase):
         self.assertEqual(set(public["paths"]), {"/v1/auth/token", "/v1/people"})
         self.assertEqual(set(ops["paths"]), {"/v1/users/{id}"})
 
+    def test_internal_subpaths_are_excluded_from_public_bundle(self):
+        (self.root / "OMS5").mkdir()
+        self.write_spec(
+            self.root / "OMS5" / "openapi.yaml",
+            {
+                "/v1/performers/{performerId}": {
+                    "get": {
+                        "operationId": "oms5GetPerformer",
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                },
+                "/v1/performers/internal/sync": {
+                    "post": {
+                        "operationId": "oms5SyncPerformer",
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                },
+                "/v1/internal/performers/sync": {
+                    "post": {
+                        "operationId": "oms5InternalSyncPerformer",
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                },
+                "/v1/performers/marked-internal": {
+                    "post": {
+                        "operationId": "oms5MarkedInternal",
+                        "x-oms-plane": "internal",
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                },
+            },
+        )
+        registry = {
+            "version": 1,
+            "planes": ["public", "ops", "internal"],
+            "families": {
+                "performers": {
+                    "owner": "OMS5",
+                    "major": 1,
+                    "plane": "public",
+                    "auth_mode": "user_jwt_and_service_token",
+                    "public_prefixes": ["/v1/performers"],
+                    "backend_prefixes": ["/performers"],
+                    "spec_source": "OMS5/api/openapi.yaml",
+                },
+            },
+            "internal_prefixes": ["/v1/internal", "/v1/performers/internal"],
+        }
+        sources = {"OMS5": self.root / "OMS5" / "openapi.yaml"}
+        public, _ = self.generator.build_bundle(registry, sources, "public")
+        self.assertEqual(set(public["paths"]), {"/v1/performers/{performerId}"})
+
+    def test_postman_includes_all_security_headers(self):
+        bundle = {
+            "paths": {
+                "/v1/performers/{performerId}": {
+                    "get": {
+                        "operationId": "oms5GetPerformer",
+                        "summary": "OMS5 get performer",
+                        "security": [{"bearerAuth": [], "serviceTokenAuth": []}],
+                        "x-oms-api-family": "performers",
+                    }
+                }
+            }
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        headers = collection["item"][0]["item"][0]["request"]["header"]
+        self.assertIn(
+            {"key": "Authorization", "value": "Bearer {{access_token}}"},
+            headers,
+        )
+        self.assertIn(
+            {"key": "X-Service-Token", "value": "{{service_token}}"},
+            headers,
+        )
+
     def test_duplicate_operation_id_fails(self):
         self.write_spec(
             self.root / "OMS1" / "openapi.yaml",

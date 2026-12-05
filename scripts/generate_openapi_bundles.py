@@ -169,6 +169,8 @@ def build_bundle(
             for method, operation in path_item.items():
                 if method.lower() not in METHODS or not isinstance(operation, dict):
                     continue
+                if operation.get("x-oms-plane") == "internal":
+                    continue
                 key = (method.upper(), path)
                 if key in seen_paths:
                     raise ValueError(f"duplicate {key} in {source_name} and {seen_paths[key]}")

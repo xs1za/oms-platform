@@ -46,6 +46,7 @@ class ApiRegistryTest(unittest.TestCase):
         families = self.registry["families"]
         self.assertEqual(families["people"]["owner"], "OMS2")
         self.assertEqual(families["performers"]["owner"], "OMS5")
+        self.assertEqual(families["performers"]["auth_mode"], "user_jwt_and_service_token")
         self.assertIn("/v1/people", families["people"]["public_prefixes"])
         self.assertIn("/v1/performers", families["performers"]["public_prefixes"])
 

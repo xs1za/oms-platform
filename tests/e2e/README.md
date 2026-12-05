@@ -8,7 +8,7 @@
 
 Docker (`test_oms5_funnel_outbox_docker.py`):
 
-- контракт `POST /performers/sync` и чтения профиля;
+- контракт `POST /internal/performers/sync` и чтения профиля;
 - запрет кампании для неготовых исполнителей, атомарность отказа;
 - запрет self-assignment;
 - снимок `engagement_type` в назначении;

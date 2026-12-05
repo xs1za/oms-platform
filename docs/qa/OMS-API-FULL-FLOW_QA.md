@@ -109,13 +109,13 @@ $oms2ServiceSecret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String
 $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oms get secret oms1-secret -o jsonpath='{.data.ADMIN_INITIAL_PASSWORD}')))
 ```
 
-`$oms2ServiceSecret` — общий секрет OMS2. Он нужен для заголовка `X-Service-Token` в трёх внутренних endpoint-ах OMS5. Это не JWT из `/v1/auth/service-token`.
+`$oms2ServiceSecret` — общий секрет OMS2. Он нужен для заголовка `X-Service-Token` в двух внутренних endpoint-ах OMS5 и в публичном чтении проекции исполнителя. Это не JWT из `/v1/auth/service-token`.
 
 `$adminPassword` нужен только как резервный доступ, если QA-операторы отсутствуют. Основной сценарий использует `qa.operator.1`.
 
 ### 4.3. Настройка OMS5: `OMS2_SERVICE_SECRET`
 
-Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /v1/performers/sync`, `GET /v1/performers/by-person/{personId}` и `GET /v1/performers/{performerId}` возвращают `401 service_token_required` даже с правильным секретом.
+Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /internal/performers/sync`, `GET /internal/performers/by-person/{personId}` и `GET /v1/performers/{performerId}` возвращают `401 service_token_required` даже с правильным секретом.
 
 Проверка:
 
@@ -139,7 +139,10 @@ kubectl -n oms rollout status deploy/oms5
 
 ```powershell
 kubectl -n oms exec deploy/oms5 -- python -c "from app.settings import settings; print(len(settings.oms2_service_secret or ''))"
-curl.exe -s -o NUL -w "%{http_code}`n" -H "X-Service-Token: $oms2ServiceSecret" http://api.oms.test/v1/performers/by-person/1
+# Внутренние performer endpoints не публикуются на api.oms.test.
+# port-forward запускается в отдельном терминале.
+kubectl -n oms port-forward deploy/oms5 8000:80
+curl.exe -s -o NUL -w "%{http_code}`n" -H "X-Service-Token: $oms2ServiceSecret" http://127.0.0.1:8000/internal/performers/by-person/1
 ```
 
 Ожидается ненулевая длина и `200` (person `1` существует после импорта из `OMS5-INT-0003`). Если `person 1` отсутствует, возьмите любой `person_id` из OMS2.
@@ -2179,7 +2182,9 @@ kubectl -n oms rollout status deploy/rabbitmq
 Проверка:
 
 ```powershell
-curl.exe -s -H "X-Service-Token: $oms2ServiceSecret" "http://api.oms.test/v1/performers/by-person/<person_id_ready>"
+# port-forward запускается в отдельном терминале.
+kubectl -n oms port-forward deploy/oms5 8000:80
+curl.exe -s -H "X-Service-Token: $oms2ServiceSecret" "http://127.0.0.1:8000/internal/performers/by-person/<person_id_ready>"
 ```
 
 Ожидается `200`, `funnel_stage` совпадает с OMS2, `source_version` не меньше версии события.
@@ -2367,7 +2372,7 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
 | OPS-06 | `GET /health/ready/`                        | `200`                  | `503`                                                                                                     |
 | OPS-07 | `POST /v1/clients`                             | `201`                  | `401`; `403` operator; `404` parent; `422` иерархия/тип/координаты                                        |
 | OPS-08 | `POST /v1/shifts`                              | `201`, `A00_DRAFT`     | `401`; `403` scope; `404` client; `422` тип/интервал; `409` период                                        |
-| OPS-09 | `POST /v1/performers/sync`                     | `200`, проекция        | `401`; `422` person; версии                                                                               |
+| OPS-09 | `POST /internal/performers/sync`               | `200`, проекция        | `401`; `422` person; версии; не публикуется на API host                                                   |
 | OPS-10 | `POST /v1/shifts/{shiftId}/transition`         | `200`, shift+history   | `404`; `409` переход; `422` close_reason; `401/403`                                                       |
 | OPS-11 | `GET /v1/shifts/{shiftId}/history`             | `200`, массив          | `404`                                                                                                     |
 | OPS-12 | `POST /v1/shifts/{shiftId}/offer-campaigns`    | `200`, campaign+offers | `404` shift/performer; `409` sourcing/ready/merged/inactive/self; `422`; `public_url` содержит `/v1/public/` |
@@ -2380,8 +2385,8 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
 | OPS-19 | `GET /v1/operations/summary`                   | `200`, counts          | `401`; `403` operator                                                                                     |
 | OPS-20 | `GET /v1/internal/shifts`                      | `200`, сортировка      | `401` без `X-Service-Token`; `422` period/366/параметры                                                   |
 | OPS-21 | `GET /v1/external/assignment-stats`            | `200`, counts          | `401`; `403` operator/no org                                                                              |
-| OPS-22 | `GET /v1/performers/by-person/{personId}`      | `200`, проекция        | `401`; `404`; `422`                                                                                       |
-| OPS-23 | `GET /v1/performers/{performerId}`             | `200`, проекция        | `401`; `404`; `422` UUID                                                                                  |
+| OPS-22 | `GET /internal/performers/by-person/{personId}` | `200`, проекция       | `401`; `404`; `422`; не публикуется на API host                                                           |
+| OPS-23 | `GET /v1/performers/{performerId}`             | `200`, проекция        | `401` без JWT или service token; `404`; `422` UUID                                                       |
 
 ## 10. Проверки в PostgreSQL и Kafka
 

@@ -75,6 +75,7 @@ def test_public_and_ops_hosts_are_separated():
 
 def test_internal_routes_are_not_public():
     for path in (
+        "/v1/internal/performers/sync",
         "/v1/internal/shifts",
         "/v1/external/assignment-stats",
         "/v1/auth/verify",
@@ -126,6 +127,8 @@ def test_public_routes_reach_assigned_backends_with_user_jwt():
     cases = [
         ("/v1/people", "GET", None, {200, 422}),
         ("/v1/people/1/performer-profile", "GET", None, {200, 404}),
+        ("/v1/people/1/work-periods", "POST", "{}", {422}),
+        ("/v1/work-periods", "GET", None, {404, 405}),
         ("/v1/report-tasks/not-a-real-task", "GET", None, {404}),
         ("/v1/notifications/email", "POST", "{}", {422}),
         ("/v1/performers/1", "GET", None, {401}),
@@ -144,9 +147,60 @@ def test_public_routes_reach_assigned_backends_with_user_jwt():
         assert status in expected, (path, status, payload)
 
 
+def test_performer_route_requires_service_token_with_user_jwt():
+    token = access_token()
+    status, payload = request(
+        "api.oms.test",
+        "/v1/performers/00000000-0000-0000-0000-000000000000",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert status == 401, payload
+    assert payload["detail"]["code"] == "service_token_required", payload
+
+
+def test_internal_performer_routes_are_not_reachable_on_api_host():
+    token = access_token()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    sync_status, sync_payload = request(
+        "api.oms.test",
+        "/v1/performers/sync",
+        method="POST",
+        headers=headers,
+        body="{}",
+    )
+    by_person_status, by_person_payload = request(
+        "api.oms.test",
+        "/v1/performers/by-person/1",
+        headers=headers,
+    )
+    assert sync_status in {404, 405}, (sync_status, sync_payload)
+    assert by_person_status == 404, (by_person_status, by_person_payload)
+
+
+@pytest.mark.skipif(
+    not os.getenv("OMS_API_E2E_SERVICE_TOKEN"),
+    reason="set OMS_API_E2E_SERVICE_TOKEN to check the public performer route",
+)
+def test_performer_route_accepts_user_and_service_tokens():
+    token = access_token()
+    status, payload = request(
+        "api.oms.test",
+        "/v1/performers/00000000-0000-0000-0000-000000000000",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Service-Token": os.environ["OMS_API_E2E_SERVICE_TOKEN"],
+        },
+    )
+    assert status == 404, payload
+
+
 def test_shift_offer_route_is_anonymous():
-    status, _ = request("api.oms.test", "/v1/shift-offers/not-a-real-token")
-    assert status == 404
+    status, payload = request("api.oms.test", "/v1/shift-offers/not-a-real-token")
+    assert status == 404, payload
+    assert payload["detail"]["code"] == "offer_token_not_found", payload
 
 
 @pytest.mark.skipif(
@@ -155,6 +209,10 @@ def test_shift_offer_route_is_anonymous():
 )
 def test_cached_jwks_survives_oms1_outage():
     token = access_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    warm_status, warm_payload = request("api.oms.test", "/v1/people", headers=headers)
+    assert warm_status in {200, 422}, warm_payload
+
     subprocess.run(
         ["kubectl", "-n", "oms", "scale", "deploy/oms1", "--replicas=0"],
         check=True,
@@ -162,12 +220,9 @@ def test_cached_jwks_survives_oms1_outage():
     )
     try:
         time.sleep(5)
-        status, payload = request(
-            "api.oms.test",
-            "/v1/people/1/performer-profile",
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert status == 200, payload
+        status, payload = request("api.oms.test", "/v1/people", headers=headers)
+        assert status == warm_status, payload
+        assert status in {200, 422}, payload
     finally:
         subprocess.run(
             ["kubectl", "-n", "oms", "scale", "deploy/oms1", "--replicas=1"],

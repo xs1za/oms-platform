@@ -375,6 +375,10 @@
                 "value": "application/json"
               },
               {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
                 "key": "X-Service-Token",
                 "value": "{{service_token}}"
               }

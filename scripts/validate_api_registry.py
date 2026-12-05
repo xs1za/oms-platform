@@ -16,7 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "contracts" / "api_resource_registry.yaml"
 OWNERS = {"OMS1", "OMS2", "OMS3", "OMS4", "OMS5"}
 PLANES = {"public", "ops", "internal"}
-AUTH_MODES = {"anonymous", "user_jwt", "operator_jwt", "capability_token", "service_only"}
+AUTH_MODES = {
+    "anonymous",
+    "user_jwt",
+    "user_jwt_and_service_token",
+    "operator_jwt",
+    "capability_token",
+    "service_only",
+}
 PATH_PATTERN = re.compile(r"^/v[0-9]+/[a-z0-9-]+(?:/[a-z0-9{}-]+)*$")
 
 
