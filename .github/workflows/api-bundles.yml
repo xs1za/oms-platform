@@ -1,0 +1,77 @@
+name: api-bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform_ref:
+        description: Platform branch, tag or SHA
+        required: false
+        default: main
+      oms1_ref:
+        description: OMS1 branch, tag or SHA
+        required: false
+        default: main
+      oms2_ref:
+        description: OMS2 branch, tag or SHA
+        required: false
+        default: main
+      oms3_ref:
+        description: OMS3 branch, tag or SHA
+        required: false
+        default: main
+      oms4_ref:
+        description: OMS4 branch, tag or SHA
+        required: false
+        default: main
+      oms5_ref:
+        description: OMS5 branch, tag or SHA
+        required: false
+        default: main
+  schedule:
+    - cron: "0 2 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  bundles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.inputs.platform_ref || 'main' }}
+          path: platform
+      - uses: actions/checkout@v4
+        with:
+          repository: xs1za/oms1-auth-service
+          ref: ${{ github.event.inputs.oms1_ref || 'main' }}
+          path: OMS1
+      - uses: actions/checkout@v4
+        with:
+          repository: xs1za/oms2-employee-service
+          ref: ${{ github.event.inputs.oms2_ref || 'main' }}
+          path: OMS2
+      - uses: actions/checkout@v4
+        with:
+          repository: xs1za/oms3-report-service
+          ref: ${{ github.event.inputs.oms3_ref || 'main' }}
+          path: OMS3
+      - uses: actions/checkout@v4
+        with:
+          repository: xs1za/oms4-notification-service
+          ref: ${{ github.event.inputs.oms4_ref || 'main' }}
+          path: OMS4
+      - uses: actions/checkout@v4
+        with:
+          repository: xs1za/oms5-operations-service
+          ref: ${{ github.event.inputs.oms5_ref || 'main' }}
+          path: OMS5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install pyyaml
+      - run: python platform/scripts/validate_api_registry.py
+      - run: python platform/scripts/generate_openapi_bundles.py
+      - run: git -C platform diff --exit-code -- contracts
