@@ -11,9 +11,10 @@ from e2e_support import wait_until
 from tracker import RunTracker
 
 NAMESPACE = os.getenv("OMS5_E2E_KIND_NAMESPACE", "oms")
-GATEWAY_URL = os.getenv("OMS5_E2E_KIND_GATEWAY_URL", "http://oms.local").rstrip("/")
-APP_URL = os.getenv("OMS5_E2E_KIND_APP_URL", f"{GATEWAY_URL}/oms5").rstrip("/")
-OMS1_URL = os.getenv("OMS5_E2E_KIND_OMS1_URL", f"{GATEWAY_URL}/oms1").rstrip("/")
+# Internal routes and /auth/verify are not exposed through Gateway. The Kind
+# suite talks to services directly, so start the port-forwards from README first.
+APP_URL = os.getenv("OMS5_E2E_KIND_APP_URL", "http://127.0.0.1:8005").rstrip("/")
+OMS1_URL = os.getenv("OMS5_E2E_KIND_OMS1_URL", "http://127.0.0.1:8001").rstrip("/")
 DEPLOYMENT = os.getenv("OMS5_E2E_KIND_DEPLOYMENT", "oms5")
 DB_DEPLOYMENT = os.getenv("OMS5_E2E_KIND_DB_DEPLOYMENT", "oms5-postgres")
 KAFKA_POD = os.getenv("OMS5_E2E_KIND_KAFKA_POD", "kafka-0")

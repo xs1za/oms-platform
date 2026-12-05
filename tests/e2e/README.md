@@ -18,7 +18,7 @@ Docker (`test_oms5_funnel_outbox_docker.py`):
 - отсутствие фактов для отменённой, незаполненной и авто-закрытой смены;
 - проекция из `people.performer.v1`.
 
-Kind (`test_oms5_funnel_outbox_kind.py`) проверяет то же на развёрнутом стенде через реальные OMS1, OMS5, Kafka и Gateway. Kafka читается с offsets, снятых перед тестом, поэтому история топика не влияет на скорость.
+Kind (`test_oms5_funnel_outbox_kind.py`) проверяет то же на развёрнутом стенде через реальные OMS1, OMS5 и Kafka. Kafka читается с offsets, снятых перед тестом, поэтому история топика не влияет на скорость.
 
 ## Docker
 
@@ -42,6 +42,13 @@ kubectl -n oms rollout restart deploy/oms5
 kubectl -n oms rollout status deploy/oms5
 ```
 
+Тест обращается к OMS5 и OMS1 напрямую через port-forward: внутренние маршруты и `/auth/verify` не публикуются через Gateway. Запустите в отдельных терминалах и оставьте открытыми:
+
+```powershell
+kubectl -n oms port-forward svc/oms5 8005:80
+kubectl -n oms port-forward svc/oms1 8001:80
+```
+
 Запуск:
 
 ```powershell
@@ -54,10 +61,11 @@ python -m pytest platform/tests/e2e/test_oms5_funnel_outbox_kind.py -v
 
 Тест создаёт собственные `clients`, `performers`, `shifts`, `offers` и `assignments`. После каждого теста удаляются созданные строки, включая `operations_outbox`, inbox и состояние consumer-а. Запускать только на dev-стенде.
 
-Если `oms.local` не разрешается, задайте адреса явно:
+Если локальные порты `8005` или `8001` заняты, задайте адреса явно:
 
 ```powershell
-$env:OMS5_E2E_KIND_GATEWAY_URL = "http://127.0.0.1"
+$env:OMS5_E2E_KIND_APP_URL = "http://127.0.0.1:<порт OMS5>"
+$env:OMS5_E2E_KIND_OMS1_URL = "http://127.0.0.1:<порт OMS1>"
 ```
 
 ## Переменные
@@ -67,9 +75,8 @@ $env:OMS5_E2E_KIND_GATEWAY_URL = "http://127.0.0.1"
 | `OMS5_E2E_DOCKER` | Включает Docker-тесты | выключен |
 | `OMS5_E2E_KIND` | Включает Kind-тесты | выключен |
 | `OMS5_E2E_KIND_NAMESPACE` | Namespace стенда | `oms` |
-| `OMS5_E2E_KIND_GATEWAY_URL` | База Gateway | `http://oms.local` |
-| `OMS5_E2E_KIND_APP_URL` | База OMS5 | `<gateway>/oms5` |
-| `OMS5_E2E_KIND_OMS1_URL` | База OMS1 | `<gateway>/oms1` |
+| `OMS5_E2E_KIND_APP_URL` | База OMS5 через port-forward | `http://127.0.0.1:8005` |
+| `OMS5_E2E_KIND_OMS1_URL` | База OMS1 через port-forward | `http://127.0.0.1:8001` |
 | `OMS5_E2E_KIND_DEPLOYMENT` | Deployment OMS5 | `oms5` |
 | `OMS5_E2E_KIND_DB_DEPLOYMENT` | Deployment PostgreSQL OMS5 | `oms5-postgres` |
 | `OMS5_E2E_KIND_KAFKA_POD` | Pod Kafka | `kafka-0` |
