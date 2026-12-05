@@ -1,0 +1,640 @@
+{
+  "info": {
+    "name": "OMS Public API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "auth",
+      "item": [
+        {
+          "name": "oms1UserToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/auth/token",
+            "description": "Issue a user access token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "clients",
+      "item": [
+        {
+          "name": "oms5CreateClient",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/clients",
+            "description": "OMS5 create client node"
+          }
+        }
+      ]
+    },
+    {
+      "name": "notifications",
+      "item": [
+        {
+          "name": "oms4SendEmailNotification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/notifications/email",
+            "description": "Queue an email notification"
+          }
+        }
+      ]
+    },
+    {
+      "name": "people",
+      "item": [
+        {
+          "name": "oms2CreatePerson",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people",
+            "description": "OMS2 create canonical Person"
+          }
+        },
+        {
+          "name": "oms2UpsertPerformerProfile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/performer-profile",
+            "description": "OMS2 create or update performer profile"
+          }
+        },
+        {
+          "name": "oms2GetPerformerProfile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/performer-profile",
+            "description": "OMS2 get performer profile"
+          }
+        },
+        {
+          "name": "oms2VerifyEngagementType",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/performer-profile/engagement-type/verify",
+            "description": "OMS2 verify or reject performer engagement type"
+          }
+        },
+        {
+          "name": "oms2CreatePerformerWorkPeriod",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/work-periods",
+            "description": "OMS2 create performer work period"
+          }
+        },
+        {
+          "name": "oms2TerminatePerformerWorkPeriod",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/work-periods/{workPeriodId}/terminate",
+            "description": "OMS2 terminate performer work period"
+          }
+        },
+        {
+          "name": "oms2CreatePersonAddress",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/addresses",
+            "description": "OMS2 add person address"
+          }
+        },
+        {
+          "name": "oms2ListPersonAddresses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/addresses",
+            "description": "OMS2 list person addresses"
+          }
+        },
+        {
+          "name": "oms2SetPrimaryPersonAddress",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/addresses/{addressId}/set-primary",
+            "description": "OMS2 set primary work search address"
+          }
+        },
+        {
+          "name": "oms2CreatePersonDocument",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/documents",
+            "description": "OMS2 add person document"
+          }
+        },
+        {
+          "name": "oms2VerifyPersonDocument",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/documents/{documentId}/verify",
+            "description": "OMS2 verify person document"
+          }
+        },
+        {
+          "name": "oms2ReplacePersonDocument",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/documents/{documentId}/replace",
+            "description": "OMS2 replace passport"
+          }
+        },
+        {
+          "name": "oms2CreatePersonIdentifier",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/identifiers",
+            "description": "OMS2 add INN or SNILS"
+          }
+        },
+        {
+          "name": "oms2VerifyPersonIdentifier",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/identifiers/{identifierId}/verify",
+            "description": "OMS2 verify INN or SNILS"
+          }
+        },
+        {
+          "name": "oms2ChangeLegalName",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{personId}/legal-name-changes",
+            "description": "OMS2 change legal name"
+          }
+        },
+        {
+          "name": "oms2MergePeople",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/people/{duplicatePersonId}/merge",
+            "description": "OMS2 merge duplicate persons"
+          }
+        }
+      ]
+    },
+    {
+      "name": "performers",
+      "item": [
+        {
+          "name": "oms5GetPerformer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Service-Token",
+                "value": "{{service_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/performers/{performerId}",
+            "description": "OMS5 get performer projection by performer_id"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reporting",
+      "item": [
+        {
+          "name": "oms3StartReportTask",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/report-tasks",
+            "description": "Start asynchronous report generation"
+          }
+        },
+        {
+          "name": "oms3GetReportTaskStatus",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/report-tasks/{taskId}",
+            "description": "Get report task status"
+          }
+        },
+        {
+          "name": "oms3CancelReportTask",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/report-tasks/{taskId}",
+            "description": "Cancel report task"
+          }
+        },
+        {
+          "name": "oms3DownloadReport",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/report-tasks/{taskId}/download",
+            "description": "Download report result"
+          }
+        }
+      ]
+    },
+    {
+      "name": "scheduling",
+      "item": [
+        {
+          "name": "oms5CreateShift",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shifts",
+            "description": "OMS5 create shift"
+          }
+        },
+        {
+          "name": "oms5TransitionShift",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shifts/{shiftId}/transition",
+            "description": "OMS5 transition shift status"
+          }
+        },
+        {
+          "name": "oms5GetShiftHistory",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shifts/{shiftId}/history",
+            "description": "OMS5 get shift status history"
+          }
+        },
+        {
+          "name": "oms5CreateOfferCampaign",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shifts/{shiftId}/offer-campaigns",
+            "description": "OMS5 create shift offer campaign"
+          }
+        },
+        {
+          "name": "oms5GetShiftOffer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shift-offers/{token}",
+            "description": "OMS5 get public shift offer"
+          }
+        },
+        {
+          "name": "oms5MarkShiftOfferViewed",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shift-offers/{token}/viewed",
+            "description": "OMS5 mark public shift offer viewed"
+          }
+        },
+        {
+          "name": "oms5AcceptShiftOffer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shift-offers/{token}/accept",
+            "description": "OMS5 accept public shift offer"
+          }
+        },
+        {
+          "name": "oms5DeclineShiftOffer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/shift-offers/{token}/decline",
+            "description": "OMS5 decline public shift offer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "timesheets",
+      "item": [
+        {
+          "name": "oms5CreateTimesheet",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{api_base_url}}/v1/timesheets",
+            "description": "OMS5 create timesheet"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "api_base_url",
+      "value": "http://api.oms.test"
+    },
+    {
+      "key": "ops_base_url",
+      "value": "http://ops.oms.test"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "service_token",
+      "value": ""
+    },
+    {
+      "key": "internal_service_token",
+      "value": ""
+    }
+  ]
+}

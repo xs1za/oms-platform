@@ -1,6 +1,6 @@
 # Swagger UI update guide
 
-Эта инструкция описывает, как опубликовать `platform/contracts/openapi_oms_microservices.json` в Swagger UI и как обновлять Swagger после изменения API-контрактов.
+Эта инструкция описывает, как опубликовать `platform/contracts/openapi_oms_public.json` и `platform/contracts/openapi_oms_ops.json` в Swagger UI и как обновлять контракты после изменения сервисных спецификаций.
 
 ## Какой вариант выбрать
 
@@ -14,15 +14,16 @@ Swagger UI можно запустить двумя способами: Docker-�
 | Время жизни | Пока работает Docker; с `--restart unless-stopped` переживает перезапуск Docker | Пока работают pod и `kubectl port-forward` |
 | Основной вариант | Да | Нет |
 
-Docker-вариант выбирайте по умолчанию. Kind-вариант нужен, когда требуется проверить именно кластерный Deployment/ConfigMap. CORS он не упрощает: браузер по-прежнему открывает `http://localhost:8088`, а API вызывает на `http://oms.local`.
+Docker-вариант выбирайте по умолчанию. Kind-вариант нужен, когда требуется проверить именно кластерный Deployment/ConfigMap. CORS он не упрощает: браузер по-прежнему открывает `http://localhost:8088`, а API вызывает на `http://api.oms.test` или `http://ops.oms.test`.
 
 ## Файлы
 
-- `platform/contracts/openapi_oms_microservices.json` - source of truth для API-контрактов OMS1-OMS5.
-- `platform/contracts/postman_oms_microservices_collection.json` - Postman collection, генерируется из OpenAPI плюс overlay.
-- `platform/scripts/generate_postman_collection.py` - генератор Postman collection.
+- `platform/contracts/api_resource_registry.yaml` - реестр семейств, владельцев и exposure plane.
+- `platform/contracts/openapi_oms_public.json` - собранный public bundle.
+- `platform/contracts/openapi_oms_ops.json` - собранный ops bundle.
+- `platform/scripts/generate_openapi_bundles.py` - сборка из service-owned `api/openapi.yaml`.
 
-Начиная с версии контракта `3.0.0` публичные path keys начинаются с `/v1/`, а `servers` содержит одну запись: `http://oms.local`. Запрос из Swagger UI уходит на `http://oms.local/v1/...`; имена OMS1–OMS5 в публичных URL не используются. Health endpoints `/health`, `/health/live` и `/health/ready` не версионируются.
+Public Swagger UI использует `servers: https://api.oms.it-spectr.com`, Ops Swagger UI — `https://ops.oms.it-spectr.com`. Для Dev/Kind запускайте генератор с `--local`: серверы станут `http://api.oms.test` и `http://ops.oms.test`. Health endpoints `/health`, `/health/live` и `/health/ready` не версионируются.
 
 ## Вариант 1: Docker
 

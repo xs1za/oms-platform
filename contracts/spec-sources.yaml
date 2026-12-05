@@ -1,0 +1,22 @@
+version: 1
+sources:
+  OMS1:
+    repository: oms1-auth-service
+    path: OMS1/api/openapi.yaml
+    ref: working-tree
+  OMS2:
+    repository: oms2-employee-service
+    path: OMS2/api/openapi.yaml
+    ref: working-tree
+  OMS3:
+    repository: oms3-report-service
+    path: OMS3/api/openapi.yaml
+    ref: working-tree
+  OMS4:
+    repository: oms4-notification-service
+    path: OMS4/api/openapi.yaml
+    ref: working-tree
+  OMS5:
+    repository: oms5-operations-service
+    path: OMS5/api/openapi.yaml
+    ref: working-tree

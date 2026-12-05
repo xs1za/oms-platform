@@ -1,14 +1,27 @@
 # Workflow: OpenAPI и Postman collection
 
-Файлы лежат в `platform/`:
+Актуальный workflow использует service-owned фрагменты и два exposure plane:
 
-- `platform/contracts/openapi_oms_microservices.json`
-- `platform/contracts/postman_oms_microservices_collection.json`
-- `platform/scripts/generate_postman_collection.py`
+- `platform/contracts/api_resource_registry.yaml` - владельцы, версии и plane.
+- `platform/contracts/spec-sources.yaml` - пути к `api/openapi.yaml` сервисов.
+- `platform/contracts/openapi_oms_public.json` - public bundle.
+- `platform/contracts/openapi_oms_ops.json` - ops bundle.
+- `platform/contracts/postman_oms_public_collection.json` - public collection.
+- `platform/contracts/postman_oms_ops_collection.json` - ops collection.
+- `platform/scripts/generate_openapi_bundles.py` - сборка из фрагментов.
+
+```powershell
+python platform/scripts/generate_openapi_bundles.py
+python platform/scripts/generate_openapi_bundles.py --local
+```
+
+`--local` заменяет production servers на `http://api.oms.test` и `http://ops.oms.test`.
+
+Старые файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются как переходный baseline до завершения миграции.
 
 ## Главный принцип
 
-`platform/contracts/openapi_oms_microservices.json` - source of truth для API-контрактов.
+Source of truth распределён: команда владеет `api/openapi.yaml` своего сервиса, а platform собирает и валидирует public/ops bundles.
 
 `platform/contracts/postman_oms_microservices_collection.json` - сценарная Postman collection, которая хранит examples, mock responses, scripts и удобную структуру папок.
 

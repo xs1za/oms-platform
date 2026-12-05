@@ -1,0 +1,189 @@
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("OMS_API_E2E_KIND") != "1",
+    reason="set OMS_API_E2E_KIND=1 to run public/ops Kind checks",
+)
+
+
+def request(
+    host: str,
+    path: str,
+    method: str = "GET",
+    headers: dict | None = None,
+    body: str | None = None,
+):
+    base = os.getenv("OMS_API_E2E_BASE_URL", "http://127.0.0.1")
+    request_headers = {"Host": host, "Accept": "application/json"}
+    request_headers.update(headers or {})
+    data = body.encode("utf-8") if body is not None else None
+    req = urllib.request.Request(base + path, method=method, headers=request_headers, data=data)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            response_body = response.read().decode("utf-8") or "{}"
+            return response.status, json.loads(response_body)
+    except urllib.error.HTTPError as exc:
+        response_body = exc.read().decode("utf-8") or "{}"
+        try:
+            payload = json.loads(response_body)
+        except json.JSONDecodeError:
+            payload = {"raw": response_body}
+        return exc.code, payload
+
+
+def access_token() -> str:
+    username = os.getenv("OMS_API_E2E_USERNAME")
+    password = os.getenv("OMS_API_E2E_PASSWORD")
+    if not username or not password:
+        pytest.skip("set OMS_API_E2E_USERNAME and OMS_API_E2E_PASSWORD")
+    status, payload = request(
+        "api.oms.test",
+        "/v1/auth/token",
+        method="POST",
+        headers={"Content-Type": "application/json"},
+        body=json.dumps({"username": username, "password": password}),
+    )
+    assert status == 200, payload
+    token = payload.get("access_token")
+    assert token
+    return token
+
+
+def test_public_health_is_not_gateway_404():
+    status, _ = request("api.oms.test", "/health")
+    assert status == 200
+
+
+def test_public_and_ops_hosts_are_separated():
+    ops_status, _ = request(
+        "api.oms.test",
+        "/v1/reports/problem-events",
+        headers={"X-Operational-Role": "operations"},
+    )
+    api_status, _ = request("ops.oms.test", "/v1/people")
+    assert ops_status == 404
+    assert api_status == 404
+
+
+def test_internal_routes_are_not_public():
+    for path in (
+        "/v1/internal/shifts",
+        "/v1/external/assignment-stats",
+        "/v1/auth/verify",
+        "/oms2/health",
+    ):
+        status, _ = request("api.oms.test", path)
+        assert status == 404, path
+
+
+def test_anonymous_public_routes_reach_backend():
+    status, _ = request(
+        "api.oms.test",
+        "/v1/auth/token",
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    assert status in {400, 401, 422}
+
+
+def test_ops_problem_events_route_reaches_oms3_and_oms4():
+    oms3_status, _ = request("ops.oms.test", "/v1/reports/problem-events")
+    oms4_status, _ = request("ops.oms.test", "/v1/notifications/problem-events")
+    assert oms3_status == 403
+    assert oms4_status == 403
+
+
+def test_protected_public_route_rejects_missing_jwt():
+    status, payload = request("api.oms.test", "/v1/people")
+    assert status == 401
+    assert payload
+
+
+def test_invalid_jwt_is_rejected():
+    status, payload = request(
+        "api.oms.test",
+        "/v1/people",
+        headers={"Authorization": "Bearer not-a-jwt"},
+    )
+    assert status == 401
+    assert payload
+
+
+def test_public_routes_reach_assigned_backends_with_user_jwt():
+    token = access_token()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    cases = [
+        ("/v1/people", "GET", None, {200, 422}),
+        ("/v1/people/1/performer-profile", "GET", None, {200, 404}),
+        ("/v1/report-tasks/not-a-real-task", "GET", None, {404}),
+        ("/v1/notifications/email", "POST", "{}", {422}),
+        ("/v1/performers/1", "GET", None, {401}),
+        ("/v1/shifts", "POST", "{}", {422}),
+        ("/v1/clients", "POST", "{}", {422}),
+        ("/v1/timesheets", "POST", "{}", {422}),
+    ]
+    for path, method, body, expected in cases:
+        status, payload = request(
+            "api.oms.test",
+            path,
+            method=method,
+            headers=headers,
+            body=body,
+        )
+        assert status in expected, (path, status, payload)
+
+
+def test_shift_offer_route_is_anonymous():
+    status, _ = request("api.oms.test", "/v1/shift-offers/not-a-real-token")
+    assert status == 404
+
+
+@pytest.mark.skipif(
+    os.getenv("OMS_API_E2E_DISRUPTIVE") != "1",
+    reason="set OMS_API_E2E_DISRUPTIVE=1 to stop OMS1 during the check",
+)
+def test_cached_jwks_survives_oms1_outage():
+    token = access_token()
+    subprocess.run(
+        ["kubectl", "-n", "oms", "scale", "deploy/oms1", "--replicas=0"],
+        check=True,
+        capture_output=True,
+    )
+    try:
+        time.sleep(5)
+        status, payload = request(
+            "api.oms.test",
+            "/v1/people/1/performer-profile",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert status == 200, payload
+    finally:
+        subprocess.run(
+            ["kubectl", "-n", "oms", "scale", "deploy/oms1", "--replicas=1"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            [
+                "kubectl",
+                "-n",
+                "oms",
+                "rollout",
+                "status",
+                "deploy/oms1",
+                "--timeout=180s",
+            ],
+            check=True,
+            capture_output=True,
+        )

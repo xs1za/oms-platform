@@ -1,0 +1,62 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "platform" / "scripts" / "validate_api_registry.py"
+REGISTRY = ROOT / "platform" / "contracts" / "api_resource_registry.yaml"
+
+
+def load_validator():
+    spec = importlib.util.spec_from_file_location("validate_api_registry", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+class ApiRegistryTest(unittest.TestCase):
+    def setUp(self):
+        self.validator = load_validator()
+        self.registry = self.validator.load_registry(REGISTRY)
+
+    def test_registry_is_valid(self):
+        self.assertEqual(self.validator.validate_registry(self.registry), [])
+
+    def test_registry_contains_required_families(self):
+        self.assertEqual(
+            set(self.registry["families"]),
+            {
+                "auth",
+                "identity",
+                "people",
+                "reporting",
+                "report_problem_events",
+                "notifications",
+                "notification_problem_events",
+                "performers",
+                "scheduling",
+                "clients",
+                "timesheets",
+                "operations",
+            },
+        )
+
+    def test_performer_entities_have_different_owners(self):
+        families = self.registry["families"]
+        self.assertEqual(families["people"]["owner"], "OMS2")
+        self.assertEqual(families["performers"]["owner"], "OMS5")
+        self.assertIn("/v1/people", families["people"]["public_prefixes"])
+        self.assertIn("/v1/performers", families["performers"]["public_prefixes"])
+
+    def test_internal_paths_are_not_public(self):
+        public = {
+            prefix
+            for family in self.registry["families"].values()
+            for prefix in family["public_prefixes"]
+        }
+        self.assertTrue(set(self.registry["internal_prefixes"]).isdisjoint(public))
+
+
+if __name__ == "__main__":
+    unittest.main()
