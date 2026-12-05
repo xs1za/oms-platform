@@ -2,18 +2,8 @@ name: api-contract
 
 on:
   pull_request:
-    paths:
-      - "contracts/**"
-      - "scripts/**"
-      - "tests/unit/**"
-      - ".github/workflows/api-contract.yml"
   push:
     branches: [main]
-    paths:
-      - "contracts/**"
-      - "scripts/**"
-      - "tests/unit/**"
-      - ".github/workflows/api-contract.yml"
   workflow_dispatch:
 
 permissions:
