@@ -1,0 +1,24 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: oms-api-jwt
+  namespace: oms
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: oms-api
+  jwt:
+    optional: false
+    providers:
+      - name: oms1
+        issuer: urn:it-spectr:oms1
+        audiences:
+          - oms-api
+        remoteJWKS:
+          uri: http://oms1.oms.svc.cluster.local/.well-known/jwks.json
+        claimToHeaders:
+          - claim: sub
+            header: x-oms-subject
+          - claim: uid
+            header: x-oms-user-id

@@ -1,0 +1,410 @@
+{
+  "info": {
+    "name": "OMS Ops API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "identity",
+      "item": [
+        {
+          "name": "oms1CreateRoleAssignment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/users/{userId}/role-assignments",
+            "description": "Assign an access role to a user"
+          }
+        },
+        {
+          "name": "oms1RevokeRoleAssignment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/role-assignments/{assignmentId}/revoke",
+            "description": "Revoke an access role assignment"
+          }
+        },
+        {
+          "name": "oms1CreateOperatorEmploymentPeriod",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/users/{userId}/operator-employment-periods",
+            "description": "Create an operator employment period"
+          }
+        },
+        {
+          "name": "oms1TerminateOperatorEmploymentPeriod",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/operator-employment-periods/{periodId}/terminate",
+            "description": "Terminate an operator employment period"
+          }
+        },
+        {
+          "name": "oms1CreateExternalMembership",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/users/{userId}/external-memberships",
+            "description": "Create an external organization membership"
+          }
+        },
+        {
+          "name": "oms1RevokeExternalMembership",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/external-memberships/{membershipId}/revoke",
+            "description": "Revoke an external organization membership"
+          }
+        },
+        {
+          "name": "oms1SetPerformerLink",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/users/{userId}/performer-link",
+            "description": "Link a user account to an OMS2 performer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "notification_problem_events",
+      "item": [
+        {
+          "name": "oms4ListNotificationProblemEvents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notifications/problem-events",
+            "description": "List notification problem events"
+          }
+        },
+        {
+          "name": "oms4GetNotificationProblemEvent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notifications/problem-events/{problemEventId}",
+            "description": "Get a notification problem event"
+          }
+        },
+        {
+          "name": "oms4ReprocessNotificationProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notifications/problem-events/{problemEventId}/reprocess",
+            "description": "Reprocess a notification problem event"
+          }
+        },
+        {
+          "name": "oms4IgnoreNotificationProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notifications/problem-events/{problemEventId}/ignore",
+            "description": "Ignore a notification problem event"
+          }
+        },
+        {
+          "name": "oms4ManualReviewNotificationProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notifications/problem-events/{problemEventId}/manual-review",
+            "description": "Send a notification problem event to manual review"
+          }
+        },
+        {
+          "name": "oms4MoveNotificationProblemEventToDlq",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notifications/problem-events/{problemEventId}/dlq",
+            "description": "Move a notification problem event to DLQ"
+          }
+        }
+      ]
+    },
+    {
+      "name": "operations",
+      "item": [
+        {
+          "name": "oms5OperationsSummary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/operations/summary",
+            "description": "OMS5 operations summary"
+          }
+        }
+      ]
+    },
+    {
+      "name": "report_problem_events",
+      "item": [
+        {
+          "name": "oms3ListReportProblemEvents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/reports/problem-events",
+            "description": "List OMS3 report problem events"
+          }
+        },
+        {
+          "name": "oms3GetReportProblemEvent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/reports/problem-events/{problemEventId}",
+            "description": "Get OMS3 report problem event"
+          }
+        },
+        {
+          "name": "oms3ReprocessReportProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/reports/problem-events/{problemEventId}/reprocess",
+            "description": "Reprocess OMS3 report problem event"
+          }
+        },
+        {
+          "name": "oms3IgnoreReportProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/reports/problem-events/{problemEventId}/ignore",
+            "description": "Ignore OMS3 report problem event"
+          }
+        },
+        {
+          "name": "oms3ManualReviewReportProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/reports/problem-events/{problemEventId}/manual-review",
+            "description": "Send OMS3 report problem event to manual review"
+          }
+        },
+        {
+          "name": "oms3DlqReportProblemEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/reports/problem-events/{problemEventId}/dlq",
+            "description": "Move OMS3 report problem event to DLQ"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "api_base_url",
+      "value": "http://api.oms.test"
+    },
+    {
+      "key": "ops_base_url",
+      "value": "http://ops.oms.test"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "service_token",
+      "value": ""
+    },
+    {
+      "key": "internal_service_token",
+      "value": ""
+    }
+  ]
+}

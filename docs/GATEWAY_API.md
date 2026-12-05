@@ -2,17 +2,20 @@
 
 ## Назначение
 
-Gateway API — стандартный механизм маршрутизации входящего трафика в Kubernetes. В проекте используется Envoy Gateway: он поддерживает фильтр `URLRewrite` и CORS через `SecurityPolicy`.
+Gateway API — стандартный механизм маршрутизации входящего трафика в Kubernetes. В проекте используется Envoy Gateway: он поддерживает фильтр `URLRewrite`, CORS и JWT authentication через `SecurityPolicy`.
 
 ## Файлы
 
 | Файл                                            | Назначение                                               |
 | ----------------------------------------------- | -------------------------------------------------------- |
 | `platform/k8s/gateway/gateway.yaml`             | `GatewayClass`, `EnvoyProxy` (NodePort 30080), `Gateway` |
-| `platform/k8s/gateway/httproutes.yaml`          | 5 `HTTPRoute`: OMS, Prometheus, AKHQ, RabbitMQ, MailHog  |
+| `platform/k8s/gateway/httproutes.yaml`          | API/Ops `HTTPRoute` и инфраструктурные UI                |
 | `platform/k8s/gateway/securitypolicy-cors.yaml` | CORS для API                                             |
+| `platform/k8s/gateway/securitypolicy-jwt.yaml`  | Локальная RS256/JWKS-проверка OMS1 JWT                   |
 
-В `platform/k8s/kind-cluster.yaml` настроены `extraPortMappings`: хост-порты 80/443 ведут на NodePort 30080/30443. Это требование Envoy Gateway: kind не выдает адрес для сервисов типа `LoadBalancer`.
+В `platform/k8s/kind-cluster.yaml` настроены `extraPortMappings`: хост-порты 80/443 ведут на NodePort 30080/30443 и слушают только `127.0.0.1`. Это требование Envoy Gateway: kind не выдает адрес для сервисов типа `LoadBalancer`.
+
+Публичный API использует host `api.oms.test`. Операторский API и `/omsN/health` используют `ops.oms.test`. JWT policy применяется только к protected API route и проверяет подпись по внутреннему JWKS OMS1. Login и shift-offer capability routes остаются anonymous.
 
 ## Порядок
 
@@ -67,22 +70,22 @@ kubectl get svc -n envoy-gateway-system
 Трафик:
 
 ```powershell
-curl.exe -i -H "Host: oms.local" http://localhost/health
-curl.exe -i -H "Host: oms.local" http://localhost/v1/people
-curl.exe -i -H "Host: oms.local" http://localhost/oms1/health
+curl.exe -i -H "Host: api.oms.test" http://localhost/health
+curl.exe -i -H "Host: api.oms.test" http://localhost/v1/people
+curl.exe -i -H "Host: ops.oms.test" http://localhost/oms1/health
 curl.exe -i -H "Host: prometheus.oms.local" http://localhost/
 curl.exe -i -H "Host: kafka.oms.local" http://localhost/
 curl.exe -i -H "Host: rabbitmq.oms.local" http://localhost/
 curl.exe -i -H "Host: mailhog.oms.local" http://localhost/
 ```
 
-Публичный API `/v1/...` уходит в сервис без изменения пути. Операционный `/oms1/health` отрезает префикс и приходит в под как `/health`. Ответ с заголовком `x-envoy-*` подтверждает, что запрос прошел через Gateway.
+Gateway переписывает публичный prefix во внутренний backend prefix. Операционный `/oms1/health` доступен только на `ops.oms.test` и приходит в под как `/health`. Ответ с заголовком `x-envoy-*` подтверждает, что запрос прошел через Gateway.
 
 CORS:
 
 ```powershell
-curl.exe -i -X OPTIONS -H "Host: oms.local" -H "Origin: http://localhost:8088" `
-  -H "Access-Control-Request-Method: POST" http://localhost/oms1/health
+curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088" `
+  -H "Access-Control-Request-Method: POST" http://localhost/health
 ```
 
 Ожидаемо: `access-control-allow-origin: http://localhost:8088`, `access-control-allow-credentials: true`.
@@ -98,7 +101,7 @@ curl.exe -i -X OPTIONS -H "Host: oms.local" -H "Origin: http://localhost:8088" `
 ```powershell
 kubectl -n envoy-gateway-system logs deploy/envoy-gateway --tail=100
 kubectl describe gateway oms-gateway -n oms
-kubectl describe httproute oms-web -n oms
+kubectl get httproute oms-api oms-api-anonymous oms-ops -n oms
 kubectl get securitypolicy -n oms
 ```
 

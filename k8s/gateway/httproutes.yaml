@@ -1,47 +1,39 @@
-# Публичный API: /v1/... маршрутизируется по доменным префиксам.
-# Имена OMS1–OMS5 не входят в публичные API-URL.
-# Операционные /omsN/health и /oms2/admin остаются для проверок.
+# Public API routes. Public paths are translated to the existing backend prefixes.
+# Dev/Kind uses api.oms.test. Production/Staging hostnames are supplied by overlays.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: oms-web
+  name: oms-api
   namespace: oms
 spec:
   parentRefs:
     - name: oms-gateway
   hostnames:
-    - oms.local
+    - api.oms.test
   rules:
     - matches:
         - path:
             type: PathPrefix
-            value: /v1/auth
-      backendRefs:
-        - name: oms1
-          port: 80
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /v1/admin/users
-        - path:
-            type: PathPrefix
-            value: /v1/admin/role-assignments
-        - path:
-            type: PathPrefix
-            value: /v1/admin/operator-employment-periods
-        - path:
-            type: PathPrefix
-            value: /v1/admin/external-memberships
-      backendRefs:
-        - name: oms1
-          port: 80
-    - matches:
-        - path:
-            type: PathPrefix
             value: /v1/people
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /api/v1/people
+      backendRefs:
+        - name: oms2
+          port: 80
+    - matches:
         - path:
             type: PathPrefix
             value: /v1/work-periods
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /api/v1/work-periods
       backendRefs:
         - name: oms2
           port: 80
@@ -49,16 +41,25 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/report-tasks
-        - path:
-            type: PathPrefix
-            value: /v1/admin/problem-events
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /api/v1/report-tasks
       backendRefs:
         - name: oms3
           port: 80
     - matches:
         - path:
             type: PathPrefix
-            value: /v1/notifications
+            value: /v1/notifications/email
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /notifications/email
       backendRefs:
         - name: oms4
           port: 80
@@ -66,27 +67,90 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/performers
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /performers
+      backendRefs:
+        - name: oms5
+          port: 80
+    - matches:
         - path:
             type: PathPrefix
             value: /v1/shifts
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /shifts
+      backendRefs:
+        - name: oms5
+          port: 80
+    - matches:
         - path:
             type: PathPrefix
             value: /v1/clients
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /clients
+      backendRefs:
+        - name: oms5
+          port: 80
+    - matches:
         - path:
             type: PathPrefix
             value: /v1/timesheets
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /timesheets
+      backendRefs:
+        - name: oms5
+          port: 80
+---
+# Anonymous public routes. JWT policy must not protect these paths.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-api-anonymous
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - api.oms.test
+  rules:
+    - matches:
         - path:
             type: PathPrefix
-            value: /v1/operations
+            value: /v1/auth/token
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /auth/token
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
         - path:
             type: PathPrefix
-            value: /v1/public
-        - path:
-            type: PathPrefix
-            value: /v1/internal
-        - path:
-            type: PathPrefix
-            value: /v1/external
+            value: /v1/shift-offers
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /public/shift-offers
       backendRefs:
         - name: oms5
           port: 80
@@ -97,6 +161,130 @@ spec:
       backendRefs:
         - name: oms1
           port: 80
+---
+# Operator routes are available only through the ops hostname.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-ops
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - ops.oms.test
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/users
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/users
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/role-assignments
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/role-assignments
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/operator-employment-periods
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/operator-employment-periods
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/external-memberships
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/external-memberships
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/reports/problem-events
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/problem-events
+      backendRefs:
+        - name: oms3
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/notifications/problem-events
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/problem-events
+      backendRefs:
+        - name: oms4
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/operations
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /operations
+      backendRefs:
+        - name: oms5
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /health
+      backendRefs:
+        - name: oms1
+          port: 80
+---
+# Operational health checks stay on the ops hostname and never reach the public API.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-ops-health
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+  hostnames:
+    - ops.oms.test
+  rules:
     - matches:
         - path:
             type: PathPrefix
@@ -120,19 +308,6 @@ spec:
             path:
               type: ReplacePrefixMatch
               replacePrefixMatch: /health
-      backendRefs:
-        - name: oms2
-          port: 80
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /oms2/admin
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /admin
       backendRefs:
         - name: oms2
           port: 80
@@ -174,6 +349,19 @@ spec:
               replacePrefixMatch: /health
       backendRefs:
         - name: oms5
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oms2/admin
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin
+      backendRefs:
+        - name: oms2
           port: 80
 ---
 apiVersion: gateway.networking.k8s.io/v1

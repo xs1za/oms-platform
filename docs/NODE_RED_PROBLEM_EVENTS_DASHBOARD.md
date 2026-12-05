@@ -68,32 +68,32 @@ http://localhost:1880/ops/problem-events
 Список запрашивается отдельно у каждого сервиса:
 
 ```text
-GET http://172.18.0.2:30080/v1/admin/problem-events?limit=50
-GET http://172.18.0.2:30080/v1/notifications/admin/problem-events?limit=50
+GET http://172.18.0.2:30080/v1/reports/problem-events?limit=50
+GET http://172.18.0.2:30080/v1/notifications/problem-events?limit=50
 ```
 
 Следующая страница:
 
 ```text
-GET /v1/admin/problem-events?limit=50&cursor=<url-encoded-value>
-GET /v1/notifications/admin/problem-events?limit=50&cursor=<url-encoded-value>
+GET /v1/reports/problem-events?limit=50&cursor=<url-encoded-value>
+GET /v1/notifications/problem-events?limit=50&cursor=<url-encoded-value>
 ```
 
 Карточка и действия используют сервис, которому принадлежит событие:
 
 ```text
-GET  /v1/admin/problem-events/{id}
-GET  /v1/notifications/admin/problem-events/{id}
-POST /v1/admin/problem-events/{id}/reprocess
-POST /v1/admin/problem-events/{id}/manual-review
-POST /v1/admin/problem-events/{id}/ignore
-POST /v1/admin/problem-events/{id}/dlq
+GET  /v1/reports/problem-events/{id}
+GET  /v1/notifications/problem-events/{id}
+POST /v1/reports/problem-events/{id}/reprocess
+POST /v1/reports/problem-events/{id}/manual-review
+POST /v1/reports/problem-events/{id}/ignore
+POST /v1/reports/problem-events/{id}/dlq
 ```
 
 Для всех запросов передаются заголовки:
 
 ```text
-Host: oms.local
+Host: ops.oms.test
 X-Operational-Role: operations
 Accept: application/json
 ```
@@ -356,8 +356,8 @@ const isNewer = (a, b) => {
 5. Запрос:
 
 ```http
-POST /v1/admin/problem-events/{id}/reprocess HTTP/1.1
-Host: oms.local
+POST /v1/reports/problem-events/{id}/reprocess HTTP/1.1
+Host: ops.oms.test
 X-Operational-Role: operations
 Content-Type: application/json
 Accept: application/json
@@ -448,7 +448,8 @@ Polling заменяет задержку 3 секунды. Узла `ops-delay-
 | Настройка | По умолчанию | Назначение |
 | --- | --- | --- |
 | `OMS_BASE_URL` | `http://172.18.0.2:30080` | базовый URL Gateway |
-| `OMS_INGRESS_HOST` | `oms.local` | заголовок `Host` (имя переменной историческое) |
+| `OMS_INGRESS_HOST` | `ops.oms.test` | заголовок `Host` для Ops API |
+| `OPS_AUTH_MODE` | `local_header` в Dev/Kind | `local_header` разрешён только локально |
 | `OPS_TIMEZONE` | `Europe/Moscow` | timezone дат |
 | `OPS_POLL_FAST_MS` | 2000 | интервал опроса в первые 60 секунд |
 | `OPS_POLL_SLOW_MS` | 10000 | интервал опроса после 60 секунд |
@@ -492,14 +493,14 @@ env: { OMS_BASE_URL: "http://172.18.0.2:30080" },
 Проверить API из контейнера Node-RED:
 
 ```powershell
-docker exec mynodered wget -S -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/admin/problem-events?limit=1"
-docker exec mynodered wget -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/notifications/admin/problem-events?limit=1"
+docker exec mynodered wget -S -qO- --header="Host: ops.oms.test" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/reports/problem-events?limit=1"
+docker exec mynodered wget -qO- --header="Host: ops.oms.test" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/notifications/problem-events?limit=1"
 ```
 
 В выводе `wget -S` найти `X-Next-Cursor` и запросить следующую страницу:
 
 ```powershell
-docker exec mynodered wget -qO- --header="Host: oms.local" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/admin/problem-events?limit=1&cursor=<value>"
+docker exec mynodered wget -qO- --header="Host: ops.oms.test" --header="X-Operational-Role: operations" "http://172.18.0.2:30080/v1/reports/problem-events?limit=1&cursor=<value>"
 ```
 
 Проверить, что deployed flow не содержит RabbitMQ узлов:

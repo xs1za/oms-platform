@@ -6,9 +6,11 @@ nodes:
     extraPortMappings:
       - containerPort: 30080
         hostPort: 80
+        listenAddress: 127.0.0.1
         protocol: TCP
       - containerPort: 30443
         hostPort: 443
+        listenAddress: 127.0.0.1
         protocol: TCP
     extraMounts:
       - hostPath: "D:\\ProjectsDocker\\extrawork\\.runtime\\oms1-postgres-data"

@@ -9,7 +9,10 @@ spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
-      name: oms-web
+      name: oms-api
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: oms-api-anonymous
   cors:
     allowOrigins:
       - "http://localhost:8088"

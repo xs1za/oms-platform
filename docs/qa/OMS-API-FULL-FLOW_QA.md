@@ -65,7 +65,7 @@
 - `kubectl` с контекстом `kind-oms-cluster`;
 - `curl.exe`;
 - Postman;
-- доступ к `http://oms.local` (Gateway);
+- доступ к `http://api.oms.test` (Gateway);
 - свободные локальные порты для port-forward, если они понадобятся.
 
 Проверка контекста и подов:
@@ -90,11 +90,11 @@ kafka, rabbitmq, mailhog, audit-consumer
 Проверка Gateway:
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms1/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms2/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms3/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms4/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms5/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms2/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms3/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms4/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms5/health/
 ```
 
 Все пять запросов должны вернуть `200`. Если `oms.local` не разрешается, добавьте в `C:\Windows\System32\drivers\etc\hosts` строку `127.0.0.1 oms.local` или используйте `curl.exe -H "Host: oms.local" http://localhost/...`.
@@ -109,13 +109,13 @@ $oms2ServiceSecret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String
 $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oms get secret oms1-secret -o jsonpath='{.data.ADMIN_INITIAL_PASSWORD}')))
 ```
 
-`$oms2ServiceSecret` — общий секрет OMS2. Он нужен для заголовка `X-Service-Token` в трёх внутренних endpoint-ах OMS5. Это не JWT из `/v1/auth/service-token`.
+`$oms2ServiceSecret` — общий секрет OMS2. Он нужен для заголовка `X-Service-Token` в двух внутренних endpoint-ах OMS5 и в публичном чтении проекции исполнителя. Это не JWT из `/v1/auth/service-token`.
 
 `$adminPassword` нужен только как резервный доступ, если QA-операторы отсутствуют. Основной сценарий использует `qa.operator.1`.
 
 ### 4.3. Настройка OMS5: `OMS2_SERVICE_SECRET`
 
-Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /v1/performers/sync`, `GET /v1/performers/by-person/{personId}` и `GET /v1/performers/{performerId}` возвращают `401 service_token_required` даже с правильным секретом.
+Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /internal/performers/sync`, `GET /internal/performers/by-person/{personId}` и `GET /v1/performers/{performerId}` возвращают `401 service_token_required` даже с правильным секретом.
 
 Проверка:
 
@@ -139,7 +139,10 @@ kubectl -n oms rollout status deploy/oms5
 
 ```powershell
 kubectl -n oms exec deploy/oms5 -- python -c "from app.settings import settings; print(len(settings.oms2_service_secret or ''))"
-curl.exe -s -o NUL -w "%{http_code}`n" -H "X-Service-Token: $oms2ServiceSecret" http://oms.local/v1/performers/by-person/1
+# Внутренние performer endpoints не публикуются на api.oms.test.
+# port-forward запускается в отдельном терминале.
+kubectl -n oms port-forward deploy/oms5 8000:80
+curl.exe -s -o NUL -w "%{http_code}`n" -H "X-Service-Token: $oms2ServiceSecret" http://127.0.0.1:8000/internal/performers/by-person/1
 ```
 
 Ожидается ненулевая длина и `200` (person `1` существует после импорта из `OMS5-INT-0003`). Если `person 1` отсутствует, возьмите любой `person_id` из OMS2.
@@ -167,8 +170,8 @@ kubectl -n oms rollout status deploy/oms3
 Проверка:
 
 ```powershell
-curl.exe -s -o NUL -w "without=%{http_code}`n" "http://oms.local/v1/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
-curl.exe -s -o NUL -w "with=%{http_code}`n" -H "X-Service-Token: $internalSecret" "http://oms.local/v1/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
+curl.exe -s -o NUL -w "without=%{http_code}`n" "http://api.oms.test/v1/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
+curl.exe -s -o NUL -w "with=%{http_code}`n" -H "X-Service-Token: $internalSecret" "http://api.oms.test/v1/internal/shifts?startsAtFrom=2026-11-01T00:00:00Z&startsAtTo=2026-11-30T23:59:59Z"
 ```
 
 Ожидается `without=401`, `with=200`. Без этого шага задача `RPT-04` для `reportType=shifts` завершится ошибкой, потому что OMS3 не сможет прочитать смены.
@@ -230,7 +233,7 @@ kubectl -n oms exec deploy/oms5-postgres -- psql -U oms5 -d oms5 -c "select funn
 1. Откройте Postman.
 2. Импортируйте `platform/contracts/postman_oms_microservices_collection.json`.
 3. Откройте Variables коллекции и заполните значения из таблицы 6.2.
-4. Убедитесь, что все base URL (`oms1_base_url`–`oms5_base_url`) указывают на `http://oms.local`.
+4. Убедитесь, что все base URL (`oms1_base_url`–`oms5_base_url`) указывают на `http://api.oms.test`.
 
 Секреты и ID удобнее держать в локальном окружении Postman, которое не коммитится в Git. Имя окружения выберите самостоятельно; файл окружения в репозитории не нужен.
 
@@ -249,7 +252,7 @@ postman collection run platform/contracts/postman_oms_microservices_collection.j
 
 | Переменная                                   | Значение                                       | Как получить                                                        |
 | -------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
-| `oms1_base_url` … `oms5_base_url`            | `http://oms.local`                             | уже заполнено                                                       |
+| `oms1_base_url` … `oms5_base_url`            | `http://api.oms.test`                             | уже заполнено                                                       |
 | `oms2_service_secret`                        | сырой секрет OMS2                              | раздел 4.2                                                          |
 | `oms5_internal_service_secret`               | секрет OMS3 → OMS5                             | раздел 4.4                                                          |
 | `access_token`                               | JWT `qa.operator.1`                            | `AUTH-04`, скрипт запроса сохранит автоматически                    |
@@ -325,7 +328,7 @@ S3 меняет роли и `auth_version` пользователей. Посл�
 function Get-QaToken {
     param([string]$Username, [string]$Password)
     $body = @{ username = $Username; password = $Password } | ConvertTo-Json -Compress
-    (Invoke-RestMethod -Method Post -Uri 'http://oms.local/v1/auth/token' -ContentType 'application/json' -Body $body).access_token
+    (Invoke-RestMethod -Method Post -Uri 'http://api.oms.test/v1/auth/token' -ContentType 'application/json' -Body $body).access_token
 }
 
 $tokenAdmin   = Get-QaToken 'qa.operator.1' 'QaOperator!2026'
@@ -335,7 +338,7 @@ $tokenManager = Get-QaToken 'qa.operator.2' 'QaOperator!2026'
 Проверка:
 
 ```powershell
-Invoke-RestMethod -Uri 'http://oms.local/v1/auth/verify' -Headers @{ Authorization = "Bearer $tokenAdmin" } |
+Invoke-RestMethod -Uri 'http://api.oms.test/v1/auth/verify' -Headers @{ Authorization = "Bearer $tokenAdmin" } |
     Select-Object active, type, subject, user_id, person_id, roles, organization_id, auth_version
 ```
 
@@ -479,7 +482,7 @@ OMS1 Readiness probe with trailing slash
 ```powershell
 foreach ($service in 2..5) {
   foreach ($probe in @('health', 'health/live', 'health/ready')) {
-    curl.exe -s -o NUL -w "oms$service/$probe=%{http_code}`n" "http://oms.local/oms$service/$probe/"
+    curl.exe -s -o NUL -w "oms$service/$probe=%{http_code}`n" "http://api.oms.test/oms$service/$probe/"
   }
 }
 ```
@@ -510,9 +513,9 @@ curl.exe -i -X OPTIONS -H "Host: oms.local" -H "Origin: http://localhost:8088" `
 Проверка OMS1:
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms1/health/
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms1/health/live/
-curl.exe -s -o NUL -w "%{http_code}`n" http://oms.local/oms1/health/ready/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/live/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test/oms1/health/ready/
 ```
 
 Все три возвращают `200`, без редиректа. Заголовки `x-envoy-*` подтверждают прохождение через Gateway. CORS возвращает `access-control-allow-origin: http://localhost:8088`.
@@ -1518,7 +1521,7 @@ OMS5 create shift offer campaign
 Проверьте, что `public_url` содержит `/v1/public` и открывается без ручной правки:
 
 ```text
-http://oms.local/v1/public/shift-offers/<token>
+http://api.oms.test/v1/public/shift-offers/<token>
 ```
 
 Негативные проверки:
@@ -1695,7 +1698,7 @@ OMS5 auto close unfilled shifts after reporting period
 
 ```powershell
 $internalSecret = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n oms get secret oms5-secret -o jsonpath='{.data.OMS5_INTERNAL_SERVICE_SECRET}')))
-Invoke-RestMethod -Method Post -Uri 'http://oms.local/v1/internal/shifts/auto-close-unfilled' `
+Invoke-RestMethod -Method Post -Uri 'http://api.oms.test/v1/internal/shifts/auto-close-unfilled' `
   -Headers @{ 'X-Service-Token' = $internalSecret }
 ```
 
@@ -1984,7 +1987,7 @@ OMS3 List problem Kafka events
 OMS4 List problem Kafka events
 ```
 
-`GET /v1/admin/problem-events?limit=50` (OMS3) или `GET /v1/notifications/admin/problem-events?limit=50` (OMS4) с `X-Operational-Role: operations`. Ожидается `200`, массив problem events. Если записей больше 50, заголовок `X-Next-Cursor` содержит курсор.
+`GET /v1/reports/problem-events?limit=50` (OMS3) или `GET /v1/notifications/problem-events?limit=50` (OMS4) с `X-Operational-Role: operations`. Ожидается `200`, массив problem events. Если записей больше 50, заголовок `X-Next-Cursor` содержит курсор.
 
 Проверки:
 
@@ -2010,7 +2013,7 @@ OMS3 Get problem Kafka event
 OMS4 Get problem Kafka event
 ```
 
-С `problemEventId` из списка. Для OMS3 используется `GET /v1/admin/problem-events/{problemEventId}`, для OMS4 — `GET /v1/notifications/admin/problem-events/{problemEventId}`. Ожидается `200` и поля `event_id`, `payload`, `error_type`, `error_code`, `status`, `attempt_count`, `consumer_service`, `manual_actions`.
+С `problemEventId` из списка. Для OMS3 используется `GET /v1/reports/problem-events/{problemEventId}`, для OMS4 — `GET /v1/notifications/problem-events/{problemEventId}`. Ожидается `200` и поля `event_id`, `payload`, `error_type`, `error_code`, `status`, `attempt_count`, `consumer_service`, `manual_actions`.
 
 Негативные проверки: неизвестный id → `404 Problem event not found`; без заголовка → `403`.
 
@@ -2070,7 +2073,7 @@ OMS4 Move problem Kafka event to DLQ
 
 Для каждого действия:
 
-1. OMS3: `POST /v1/admin/problem-events/{problemEventId}/<action>`; OMS4: `POST /v1/notifications/admin/problem-events/{problemEventId}/<action>`.
+1. OMS3: `POST /v1/reports/problem-events/{problemEventId}/<action>`; OMS4: `POST /v1/notifications/problem-events/{problemEventId}/<action>`.
 2. Отправьте запрос с `{"comment":"QA full flow: <action>"}`.
 3. Ожидается `200` и обновлённый `status`.
 4. Повторите действие из недопустимого статуса. Ожидается `409` с кодом `problem_event_not_reprocessable`, `problem_event_not_ignorable`, `problem_event_not_reviewable` или `problem_event_not_dlqable`.
@@ -2179,7 +2182,9 @@ kubectl -n oms rollout status deploy/rabbitmq
 Проверка:
 
 ```powershell
-curl.exe -s -H "X-Service-Token: $oms2ServiceSecret" "http://oms.local/v1/performers/by-person/<person_id_ready>"
+# port-forward запускается в отдельном терминале.
+kubectl -n oms port-forward deploy/oms5 8000:80
+curl.exe -s -H "X-Service-Token: $oms2ServiceSecret" "http://127.0.0.1:8000/internal/performers/by-person/<person_id_ready>"
 ```
 
 Ожидается `200`, `funnel_stage` совпадает с OMS2, `source_version` не меньше версии события.
@@ -2267,7 +2272,7 @@ curl.exe -s "http://localhost:9200/oms-audit-*/_search?q=shift_id:<shift_id>&siz
 
 ```powershell
 curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
-  http://oms.local/v1/people/1/performer-profile
+  http://api.oms.test/v1/people/1/performer-profile
 ```
 
 Ожидается `401 invalid_token`.
@@ -2333,8 +2338,8 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
 | RPT-05 | `GET /v1/report-tasks/{taskId}`          | `200`, queued/running/completed  | `401`; `404`; `Retry-After`                           |
 | RPT-06 | `DELETE /v1/report-tasks/{taskId}`       | `204`                            | `401`; `404`; `409` completed/cancelled               |
 | RPT-07 | `GET /v1/report-tasks/{taskId}/download` | `200` XLSX                       | `401`; `404`; `409` not ready; `410` expired          |
-| RPT-08 | `GET /v1/admin/problem-events`                  | `200`, cursor                    | `403`; `422` фильтры/limit/cursor                     |
-| RPT-09 | `GET /v1/admin/problem-events/{problemEventId}` | `200`, карточка                  | `403`; `404`                                          |
+| RPT-08 | `GET /v1/reports/problem-events`                  | `200`, cursor                    | `403`; `422` фильтры/limit/cursor                     |
+| RPT-09 | `GET /v1/reports/problem-events/{problemEventId}` | `200`, карточка                  | `403`; `404`                                          |
 | RPT-10 | `POST .../reprocess`                         | `200`, retrying/resolved         | `403`; `404`; `409` статус/in progress; `422` comment |
 | RPT-11 | `POST .../ignore`                            | `200`, ignored                   | `403`; `404`; `409`; `422` comment                    |
 | RPT-12 | `POST .../manual-review`                     | `200`, manual_review             | `403`; `404`; `409`; `422` comment                    |
@@ -2348,8 +2353,8 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
 | NTF-02 | `GET /health/live/`                          | `200`           | —                                                  |
 | NTF-03 | `GET /health/ready/`                         | `200`           | `503` при недоступном RabbitMQ                     |
 | NTF-04 | `POST /v1/notifications/email`                  | `200`, queued   | `401`; `422` email/поля; `503` RabbitMQ; retry/DLQ |
-| NTF-05 | `GET /v1/notifications/admin/problem-events`    | `200`, cursor   | `403`; `422` фильтры/limit/cursor                  |
-| NTF-06 | `GET /v1/notifications/admin/problem-events/{problemEventId}` | `200`, карточка | `403`; `404`                          |
+| NTF-05 | `GET /v1/notifications/problem-events`    | `200`, cursor   | `403`; `422` фильтры/limit/cursor                  |
+| NTF-06 | `GET /v1/notifications/problem-events/{problemEventId}` | `200`, карточка | `403`; `404`                          |
 | NTF-07 | `POST .../reprocess`                         | `200`           | `403`; `404`; `409`; `422` comment                 |
 | NTF-08 | `POST .../ignore`                            | `200`           | `403`; `404`; `409`; `422` comment                 |
 | NTF-09 | `POST .../manual-review`                     | `200`           | `403`; `404`; `409`; `422` comment                 |
@@ -2367,7 +2372,7 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
 | OPS-06 | `GET /health/ready/`                        | `200`                  | `503`                                                                                                     |
 | OPS-07 | `POST /v1/clients`                             | `201`                  | `401`; `403` operator; `404` parent; `422` иерархия/тип/координаты                                        |
 | OPS-08 | `POST /v1/shifts`                              | `201`, `A00_DRAFT`     | `401`; `403` scope; `404` client; `422` тип/интервал; `409` период                                        |
-| OPS-09 | `POST /v1/performers/sync`                     | `200`, проекция        | `401`; `422` person; версии                                                                               |
+| OPS-09 | `POST /internal/performers/sync`               | `200`, проекция        | `401`; `422` person; версии; не публикуется на API host                                                   |
 | OPS-10 | `POST /v1/shifts/{shiftId}/transition`         | `200`, shift+history   | `404`; `409` переход; `422` close_reason; `401/403`                                                       |
 | OPS-11 | `GET /v1/shifts/{shiftId}/history`             | `200`, массив          | `404`                                                                                                     |
 | OPS-12 | `POST /v1/shifts/{shiftId}/offer-campaigns`    | `200`, campaign+offers | `404` shift/performer; `409` sourcing/ready/merged/inactive/self; `422`; `public_url` содержит `/v1/public/` |
@@ -2380,8 +2385,8 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Authorization: Bearer <old-token>" `
 | OPS-19 | `GET /v1/operations/summary`                   | `200`, counts          | `401`; `403` operator                                                                                     |
 | OPS-20 | `GET /v1/internal/shifts`                      | `200`, сортировка      | `401` без `X-Service-Token`; `422` period/366/параметры                                                   |
 | OPS-21 | `GET /v1/external/assignment-stats`            | `200`, counts          | `401`; `403` operator/no org                                                                              |
-| OPS-22 | `GET /v1/performers/by-person/{personId}`      | `200`, проекция        | `401`; `404`; `422`                                                                                       |
-| OPS-23 | `GET /v1/performers/{performerId}`             | `200`, проекция        | `401`; `404`; `422` UUID                                                                                  |
+| OPS-22 | `GET /internal/performers/by-person/{personId}` | `200`, проекция       | `401`; `404`; `422`; не публикуется на API host                                                           |
+| OPS-23 | `GET /v1/performers/{performerId}`             | `200`, проекция        | `401` без JWT или service token; `404`; `422` UUID                                                       |
 
 ## 10. Проверки в PostgreSQL и Kafka
 

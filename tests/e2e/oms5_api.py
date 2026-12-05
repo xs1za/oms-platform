@@ -76,16 +76,16 @@ class Oms5Client:
             "completed_shifts_count": 0,
         }
         payload.update(overrides)
-        response = self._request("POST", "/performers/sync", payload, service=True)
+        response = self._request("POST", "/internal/performers/sync", payload, service=True)
         if response.status == 200 and self.tracker:
             self.tracker.add_performer(response.body["id"], person_id)
         return response
 
     def performer_by_person(self, person_id: int) -> HttpResponse:
-        return self._request("GET", f"/performers/by-person/{person_id}", service=True)
+        return self._request("GET", f"/internal/performers/by-person/{person_id}", service=True)
 
     def performer(self, performer_id: str) -> HttpResponse:
-        return self._request("GET", f"/performers/{performer_id}", service=True)
+        return self._request("GET", f"/performers/{performer_id}", auth=True, service=True)
 
     def new_person_id(self) -> int:
         person_id = unique_person_id()

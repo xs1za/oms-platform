@@ -1,0 +1,153 @@
+version: 1
+project: Platform
+planes:
+  - public
+  - ops
+  - internal
+families:
+  auth:
+    owner: OMS1
+    major: 1
+    plane: public
+    auth_mode: anonymous
+    public_prefixes:
+      - /v1/auth
+    backend_prefixes:
+      - /auth
+    spec_source: OMS1/api/openapi.yaml
+  identity:
+    owner: OMS1
+    major: 1
+    plane: ops
+    auth_mode: operator_jwt
+    public_prefixes:
+      - /v1/users
+      - /v1/role-assignments
+      - /v1/operator-employment-periods
+      - /v1/external-memberships
+    backend_prefixes:
+      - /admin/users
+      - /admin/role-assignments
+      - /admin/operator-employment-periods
+      - /admin/external-memberships
+    spec_source: OMS1/api/openapi.yaml
+  people:
+    owner: OMS2
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/people
+      - /v1/work-periods
+    backend_prefixes:
+      - /api/v1/people
+      - /api/v1/work-periods
+    spec_source: OMS2/api/openapi.yaml
+  reporting:
+    owner: OMS3
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/report-tasks
+    backend_prefixes:
+      - /api/v1/report-tasks
+    spec_source: OMS3/api/openapi.yaml
+  report_problem_events:
+    owner: OMS3
+    major: 1
+    plane: ops
+    auth_mode: operator_jwt
+    public_prefixes:
+      - /v1/reports/problem-events
+    backend_prefixes:
+      - /admin/problem-events
+    spec_source: OMS3/api/openapi.yaml
+  notifications:
+    owner: OMS4
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/notifications
+    backend_prefixes:
+      - /notifications
+    spec_source: OMS4/api/openapi.yaml
+  notification_problem_events:
+    owner: OMS4
+    major: 1
+    plane: ops
+    auth_mode: operator_jwt
+    public_prefixes:
+      - /v1/notifications/problem-events
+    backend_prefixes:
+      - /admin/problem-events
+    spec_source: OMS4/api/openapi.yaml
+  performers:
+    owner: OMS5
+    major: 1
+    plane: public
+    auth_mode: user_jwt_and_service_token
+    public_prefixes:
+      - /v1/performers
+    backend_prefixes:
+      - /performers
+    spec_source: OMS5/api/openapi.yaml
+  scheduling:
+    owner: OMS5
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/shifts
+      - /v1/shift-offers
+    backend_prefixes:
+      - /shifts
+      - /public/shift-offers
+    spec_source: OMS5/api/openapi.yaml
+  clients:
+    owner: OMS5
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/clients
+    backend_prefixes:
+      - /clients
+    spec_source: OMS5/api/openapi.yaml
+  timesheets:
+    owner: OMS5
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/timesheets
+    backend_prefixes:
+      - /timesheets
+    spec_source: OMS5/api/openapi.yaml
+  operations:
+    owner: OMS5
+    major: 1
+    plane: ops
+    auth_mode: operator_jwt
+    public_prefixes:
+      - /v1/operations
+    backend_prefixes:
+      - /operations
+    spec_source: OMS5/api/openapi.yaml
+internal_prefixes:
+  - /internal/performers
+  - /internal/shifts
+  - /external/assignment-stats
+  - /auth/service-token
+  - /auth/verify
+  - /v1/internal
+  - /v1/external
+  - /v1/auth/service-token
+  - /v1/auth/verify
+  - /oms1/health
+  - /oms2/health
+  - /oms3/health
+  - /oms4/health
+  - /oms5/health
+  - /metrics
