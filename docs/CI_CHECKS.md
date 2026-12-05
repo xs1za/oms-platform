@@ -136,14 +136,17 @@ gh run list --workflow ci.yml --repo xs1za/oms5-operations-service --limit 5
 
 Kind E2E остаётся ручным. Нужен локальный кластер Kind, развёрнутые OMS1–OMS5, Gateway, хосты `api.oms.test`/`ops.oms.test`, пароль администратора OMS1 и `OMS2_SERVICE_SECRET`.
 
+Запускайте из корня рабочей копии `D:\ProjectsDocker\extrawork` — каталога, который содержит `platform`, `OMS1`–`OMS5` и `.venv`. Не переходите в `platform\tests\e2e`: путь `platform/tests/e2e/...` оттуда уже не разрешается, а системный Python может не иметь `pytest`.
+
 ```powershell
+cd D:\ProjectsDocker\extrawork
 $env:OMS_API_E2E_KIND = "1"
 $env:OMS_API_E2E_BASE_URL = "http://127.0.0.1"
 $env:OMS_API_E2E_USERNAME = "admin"
 $env:OMS_API_E2E_PASSWORD = "<dev-password>"
 $env:OMS_API_E2E_SERVICE_TOKEN = "<OMS2 service token>"
 $env:OMS_API_E2E_DISRUPTIVE = "1"
-python -m pytest platform/tests/e2e/test_public_ops_api_kind.py -q
+.\.venv\Scripts\python.exe -m pytest platform/tests/e2e/test_public_ops_api_kind.py -q
 ```
 
 Не добавляйте этот набор в обязательные проверки PR, пока нет self-hosted runner со стабильным кластером Kind. Он медленный и зависит от состояния кластера.
