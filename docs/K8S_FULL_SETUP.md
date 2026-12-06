@@ -754,20 +754,21 @@ curl.exe -s -X POST http://api.oms.test/v1/clients -H "Content-Type: application
 
 ## 13. Postman
 
-В проекте есть коллекция:
+В проекте есть две коллекции:
 
 ```text
-platform/contracts/postman_oms_microservices_collection.json
+platform/contracts/postman_oms_public_collection.json
+platform/contracts/postman_oms_ops_collection.json
 ```
 
-Для работы через Gateway в Postman можно заменить collection variables:
+Обе используют переменные:
 
 ```text
 api_base_url = http://api.oms.test
 ops_base_url = http://ops.oms.test
 ```
 
-Публичные запросы находятся в `postman_oms_public_collection.json`, операторские в `postman_oms_ops_collection.json`.
+Публичные запросы находятся в public collection, операторские — в ops collection. Коллекции собираются из service-owned `api/openapi.yaml` генератором `platform/scripts/generate_openapi_bundles.py`.
 
 ## 14. Постоянные данные OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres
 

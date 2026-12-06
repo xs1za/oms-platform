@@ -2,32 +2,34 @@
 
 Актуальный workflow использует service-owned фрагменты и два exposure plane:
 
-- `platform/contracts/api_resource_registry.yaml` - владельцы, версии и plane.
-- `platform/contracts/spec-sources.yaml` - пути к `api/openapi.yaml` сервисов.
-- `platform/contracts/openapi_oms_public.json` - public bundle.
-- `platform/contracts/openapi_oms_ops.json` - ops bundle.
-- `platform/contracts/postman_oms_public_collection.json` - public collection.
-- `platform/contracts/postman_oms_ops_collection.json` - ops collection.
-- `platform/scripts/generate_openapi_bundles.py` - сборка из фрагментов.
+- `platform/contracts/api_resource_registry.yaml` — владельцы семейств, major, plane и префиксы.
+- `platform/contracts/spec-sources.yaml` — пути к `api/openapi.yaml` сервисов.
+- `platform/contracts/openapi_oms_public.json` — public bundle.
+- `platform/contracts/openapi_oms_ops.json` — ops bundle.
+- `platform/contracts/postman_oms_public_collection.json` — public collection.
+- `platform/contracts/postman_oms_ops_collection.json` — ops collection.
+- `platform/scripts/generate_openapi_bundles.py` — сборка bundles и collections из фрагментов.
+
+Команды выполняются из корня workspace:
 
 ```powershell
 python platform/scripts/generate_openapi_bundles.py
 python platform/scripts/generate_openapi_bundles.py --local
 ```
 
-`--local` заменяет production servers на `http://api.oms.test` и `http://ops.oms.test`.
+`--local` заменяет production servers в OpenAPI на `http://api.oms.test` и `http://ops.oms.test`. Переменные `api_base_url` и `ops_base_url` в Postman collections уже указывают на эти адреса.
 
-Старые файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются как переходный baseline до завершения миграции.
+Старые файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются переходным baseline до завершения миграции. В сборке public/ops bundles они не участвуют.
 
 ## Главный принцип
 
 Source of truth распределён: команда владеет `api/openapi.yaml` своего сервиса, а platform собирает и валидирует public/ops bundles.
 
-`platform/contracts/postman_oms_microservices_collection.json` - сценарная Postman collection, которая хранит examples, mock responses, scripts и удобную структуру папок.
+Сгенерированные OpenAPI и Postman файлы не редактируются вручную. Любое изменение контракта начинается в service-owned `api/openapi.yaml`; после пересборки generated files обновляются целиком.
 
 ## Что менять в OpenAPI
 
-Меняйте `platform/contracts/openapi_oms_microservices.json`, если изменились:
+Меняйте `OMS*/api/openapi.yaml`, если изменились:
 
 - URL endpoint;
 - HTTP method;
@@ -38,146 +40,77 @@ Source of truth распределён: команда владеет `api/opena
 - API description;
 - request examples, которые должны быть источником истины.
 
-Именно из OpenAPI Postman корректно отображает `Body -> Schema`.
+Если меняются владелец семейства, plane, major, публичный или backend prefix, обновите `platform/contracts/api_resource_registry.yaml`. Если меняется путь к спецификации или ref, обновите `platform/contracts/spec-sources.yaml`.
 
-## Что менять в Postman collection
+## Что генерируется в Postman
 
-Меняйте `platform/contracts/postman_oms_microservices_collection.json`, если нужно изменить:
+`generate_openapi_bundles.py` создаёт две collection:
 
-- Postman examples для mock server;
-- test scripts;
-- pre-request scripts;
-- collection variables;
-- порядок или названия папок;
-- сценарии вроде async polling;
-- mock-specific responses.
+- public использует `{{api_base_url}}` и операции plane `public`;
+- ops использует `{{ops_base_url}}` и операции plane `ops`.
 
-Не используйте collection как source of truth для JSON Schema. Postman не гарантирует отображение таких схем в UI `Body -> Schema` для обычной collection.
+В collection попадают:
+
+- папки по `x-oms-api-family`, например `auth`, `people`, `scheduling`;
+- имя запроса из `operationId`, например `oms1UserToken`;
+- method, URL, `Accept: application/json` и summary операции в поле `description`;
+- security-заголовки из OpenAPI: `bearerAuth` → `Authorization: Bearer {{access_token}}`, `serviceTokenAuth` → `X-Service-Token: {{service_token}}`.
+
+Body, path variables, query parameters, test scripts, pre-request scripts и сохранённые примеры ответов в generated collection не переносятся. Path variables остаются шаблонами `{...}` в URL; заполняйте их в Postman. Body заполняйте по схеме из OpenAPI или по инструкции QA.
+
+Если нужны сценарии с scripts и mock responses, храните их отдельно, а не правьте generated collection. Переменная `internal_service_token` нужна для прямых внутренних вызовов в QA-сценариях; внутренние endpoints в public/ops bundles не попадают.
 
 ## Порядок внесения изменений
 
-1. Измените API-контракт в `platform/contracts/openapi_oms_microservices.json`.
-2. Если нужны новые examples/scripts, добавьте или поправьте их в `platform/contracts/postman_oms_microservices_collection.json`.
-3. Запустите генератор в обычном overlay-режиме. При изменении контракта добавьте `--refresh-responses`, чтобы сохранённые примеры ответов совпали со схемами:
+1. Измените API-контракт в `OMS*/api/openapi.yaml`.
+2. При необходимости обновите `api_resource_registry.yaml` или `spec-sources.yaml`.
+3. Пересоберите bundles и collections:
 
 ```powershell
-python platform/scripts/generate_postman_collection.py --refresh-responses
+python platform/scripts/generate_openapi_bundles.py
 ```
 
-4. Проверьте JSON-файлы:
+4. Проверьте реестр, JSON и unit-тесты:
 
 ```powershell
-python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
-python -m json.tool platform/contracts/postman_oms_microservices_collection.json > $null
+python platform/scripts/validate_api_registry.py
+python -m json.tool platform/contracts/openapi_oms_public.json > $null
+python -m json.tool platform/contracts/openapi_oms_ops.json > $null
+python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+python -m pytest platform/tests/unit -q
 ```
 
-5. Импортируйте или обновите файлы в Postman.
+5. Импортируйте или обновите public/ops collections в Postman.
 
-## Как работает генератор
-
-`platform/scripts/generate_postman_collection.py` берет:
-
-- схемы, описания и request examples из `platform/contracts/openapi_oms_microservices.json`;
-- examples, mock responses, scripts и структуру из `platform/contracts/postman_oms_microservices_collection.json`.
-
-После генерации:
-
-- `request.description` в collection обновляется из OpenAPI;
-- JSON Schema добавляется в описание request;
-- raw JSON body получает пример из OpenAPI;
-- existing examples и scripts сохраняются.
-- OpenAPI operations, которых нет в collection, добавляются автоматически;
-- операции, которых больше нет в OpenAPI, удаляются из collection;
-- каждый путь OpenAPI должен попасть ровно в одну папку сервиса; health-пути проверяются по `x-postman-services`. При нарушении генератор завершается с ошибкой;
-- дубли по `method + path` удаляются с учетом того, что `{taskId}` и `{{reportTaskId}}` считаются одним path-параметром;
-- path-параметры существующих запросов пересобираются из OpenAPI, поэтому `{{param}}` не остается;
-- имя каждого запроса начинается с кода сервиса `OMSx`, например `OMS1 user token (username or verified phone)`; QA ID в имя не входит;
-- security-заголовки добавляются и перезаписываются из `security` операции: `bearerAuth` → `Bearer {{access_token}}`, `serviceTokenAuth` → `{{oms2_service_secret}}`, `internalServiceTokenAuth` → `{{oms5_internal_service_secret}}`;
-- в URL добавляются только обязательные query-параметры; необязательные фильтры остаются в OpenAPI как документация.
-
-Точные имена запросов для шагов QA перечислены в `platform/docs/qa/OMS-API-FULL-FLOW_QA.md` в блоках кода.
-
-## Режимы генерации
-
-### Overlay-режим
-
-Используйте по умолчанию, когда `platform/contracts/postman_oms_microservices_collection.json` уже существует и в нем есть ручные Postman-сценарии, examples, mock responses или scripts.
-
-```powershell
-python platform/scripts/generate_postman_collection.py
-```
-
-Полная форма команды:
-
-```powershell
-python platform/scripts/generate_postman_collection.py `
-  --openapi platform/contracts/openapi_oms_microservices.json `
-  --overlay platform/contracts/postman_oms_microservices_collection.json `
-  --output platform/contracts/postman_oms_microservices_collection.json
-```
-
-Этот режим:
-
-- берет API-контракт из OpenAPI;
-- сохраняет ручные Postman examples/scripts/mock responses из overlay collection;
-- добавляет отсутствующие requests из OpenAPI;
-- удаляет дубли endpoint-ов.
-
-### From-scratch режим
-
-Используйте, если нужно создать `platform/contracts/postman_oms_microservices_collection.json` с нуля только из OpenAPI.
-
-```powershell
-python platform/scripts/generate_postman_collection.py `
-  --from-scratch `
-  --openapi platform/contracts/openapi_oms_microservices.json `
-  --output platform/contracts/postman_oms_microservices_collection.json
-```
-
-Этот режим:
-
-- игнорирует `--overlay`;
-- создает базовую Postman collection v2.1;
-- добавляет service folders `OMS1`-`OMS5`;
-- добавляет requests, descriptions, JSON body examples и mock-ready response examples из OpenAPI;
-- добавляет переменные `oms1_base_url`-`oms5_base_url` (все указывают на `http://oms.local`), `access_token`, `service_token`, `oms2_service_secret`, `oms5_internal_service_secret` и переменные для path-параметров.
-
-Ограничение: from-scratch режим не может восстановить ручные Postman scripts, сложные сценарии polling и custom mock examples, если они не описаны в OpenAPI. Для сохранения таких вещей используйте overlay-режим.
+`api-bundles` workflow запускает `validate_api_registry.py`, пересобирает bundles из `main` всех репозиториев и падает, если закоммиченные файлы расходятся со спецификациями.
 
 ## Проверка после генерации
 
 ```powershell
-python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
-python -m json.tool platform/contracts/postman_oms_microservices_collection.json > $null
+python platform/scripts/validate_api_registry.py
+python -m json.tool platform/contracts/openapi_oms_public.json > $null
+python -m json.tool platform/contracts/openapi_oms_ops.json > $null
 python -m compileall -q platform/scripts
 ```
 
-## Почему два файла
+## Почему два контракта
 
-OpenAPI нужен для строгого API-контракта и корректного отображения `Body -> Schema` в Postman.
+Public и ops разделены по exposure plane. Public bundle попадает на `api.oms.test`, ops bundle — на `ops.oms.test`. Внутренние префиксы из `api_resource_registry.yaml` исключаются из обоих bundles.
 
-Postman Collection нужна для рабочих сценариев, mocks и scripts.
+`info.version` в каждом bundle — служебная версия bundle, а не версия API; генератор сейчас пишет `1.0.0`. Версия API для клиента определяется `families.<family>.major` в реестре. Сейчас валидатор допускает только `major: 1`; для нового major сначала нужно расширить `validate_api_registry.py`.
 
-## Плюсы такого разделения
+## Postman variables
 
-- OpenAPI остается чистым контрактом.
-- Postman collection сохраняет удобные сценарии тестирования.
-- Можно создавать mock server на основе examples.
-- Можно генерировать collection повторно без потери scripts/examples.
+В обеих collection заданы:
 
-## Минусы
+- `api_base_url` — `http://api.oms.test`;
+- `ops_base_url` — `http://ops.oms.test`;
+- `access_token` — пустой, заполняется JWT;
+- `service_token` — пустой, равен `OMS2_SERVICE_SECRET`;
+- `internal_service_token` — пустой, равен `OMS5_INTERNAL_SERVICE_SECRET`.
 
-- Есть два файла.
-- Нужно соблюдать порядок изменений.
-- После изменения OpenAPI нужно запускать генератор.
-
-## Рекомендуемое правило
-
-Если вопрос касается контракта API - сначала меняйте OpenAPI.
-
-Если вопрос касается поведения Postman - меняйте collection.
-
-После любых изменений запускайте генератор и проверку JSON.
+Для production или staging задайте `api_base_url` и `ops_base_url` в Postman environment, не меняя collection.
 
 ## QA-коллекции
 
@@ -185,8 +118,7 @@ Postman Collection нужна для рабочих сценариев, mocks и
 
 Пример: `platform/docs/qa/postman_problem_event_demo_collection.json` — три запроса, которые публикуют битые `operations.shift.status_changed` через HTTP API AKHQ.
 
-Не добавляйте такие запросы в `platform/contracts/postman_oms_microservices_collection.json`:
+Не добавляйте такие запросы в `postman_oms_public_collection.json` или `postman_oms_ops_collection.json`:
 
-- генератор `platform/scripts/generate_postman_collection.py` удаляет requests, которых нет в OpenAPI;
-- проверка folder coverage требует, чтобы каждый request лежал в папке сервиса и соответствовал OpenAPI;
-- запросы к AKHQ не являются частью API-контракта OMS и не должны попадать в contract/mock collection.
+- генератор перезаписывает collections из OpenAPI;
+- запросы к AKHQ не являются частью API-контракта OMS.

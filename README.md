@@ -15,11 +15,11 @@ oms5-operations-service
 ## Структура
 
 ```text
-contracts/          OpenAPI source of truth и Postman collection
+contracts/          реестр API, сгенерированные public/ops OpenAPI и Postman collections
 docs/               инструкции, архитектура и runbooks
 k8s/                kind, Kafka, RabbitMQ, OpenSearch, Prometheus, Gateway API и production manifests
 audit_consumer/     consumer audit-событий OMS в OpenSearch
-scripts/            генерация Postman collection и запуск integration tests
+scripts/            сборка OpenAPI bundles, генерация Postman и запуск integration tests
 tests/integration/  межсервисные integration tests
 tests/e2e/          opt-in Docker и Kind E2E проверки OMS5
 ```
@@ -40,16 +40,33 @@ tests/e2e/          opt-in Docker и Kind E2E проверки OMS5
 
 ## OpenAPI и Postman
 
-Source of truth: `platform/contracts/openapi_oms_microservices.json`.
-Postman collection: `platform/contracts/postman_oms_microservices_collection.json`.
+Источник истины: service-owned `OMS*/api/openapi.yaml`.
+Реестр семейств, plane и major: `platform/contracts/api_resource_registry.yaml`.
+Пути к спецификациям сервисов: `platform/contracts/spec-sources.yaml`.
 
-Сгенерировать коллекцию из корня workspace:
+Platform собирает четыре файла:
+
+- `platform/contracts/openapi_oms_public.json`;
+- `platform/contracts/openapi_oms_ops.json`;
+- `platform/contracts/postman_oms_public_collection.json`;
+- `platform/contracts/postman_oms_ops_collection.json`.
+
+Собрать из корня workspace:
 
 ```powershell
-python platform/scripts/generate_postman_collection.py
+python platform/scripts/generate_openapi_bundles.py
 ```
 
-Генератор обновляет коллекцию из OpenAPI, сохраняя примеры и скрипты Postman.
+`--local` заменяет production servers на `http://api.oms.test` и `http://ops.oms.test`.
+
+Проверка:
+
+```powershell
+python platform/scripts/validate_api_registry.py
+python -m pytest platform/tests/unit -q
+```
+
+Переходные файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются baseline до завершения миграции и в сборке public/ops не участвуют.
 
 ## Основные документы
 
@@ -60,7 +77,7 @@ python platform/scripts/generate_postman_collection.py
 - `docs/POSTMAN_OPENAPI_WORKFLOW.md` - OpenAPI и Postman workflow.
 - `docs/SWAGGER_UPDATE_GUIDE.md` - публикация OpenAPI в Swagger UI.
 - `docs/API_VERSIONING_AND_REPO_COMMITS.md` - API versioning и multi-repo workflow.
-- `docs/ARCHITECTURAL DESIGN.md` - архитектурное описание платформы.
+- `docs/ARCHITECTURAL_DESIGN.md` - архитектурное описание платформы.
 - `docs/OPENLENS_GUIDE.md` - OpenLens/Freelens для kind-кластера.
 - `docs/kafka_interservice_sequence.puml` - Kafka topic inventory and interservice flows for OMS1-OMS5.
 

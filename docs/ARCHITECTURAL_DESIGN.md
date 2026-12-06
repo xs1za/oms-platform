@@ -10,7 +10,7 @@
 - Python: 3.11
 - Docker Desktop: 28.5.2
 - Kubernetes: локальный kind-кластер `oms-cluster`
-- Gateway host: `oms.local`
+- Gateway hosts: `api.oms.test` (public), `ops.oms.test` (ops)
 
 ## Целевая модель репозиториев
 
@@ -64,20 +64,27 @@ platform/docs/
 - `namespace.yaml` - namespace `oms`.
 - `kafka-dev.yaml` - single-node Kafka для локальной разработки.
 - `mailhog.yaml` - dev SMTP-сервер MailHog для писем OMS4.
-- `gateway/` - Gateway API: `GatewayClass`, `Gateway`, `HTTPRoute` для публичного `/v1/...` и инфраструктурных UI через `oms.local`.
+- `gateway/` - Gateway API: `GatewayClass`, `Gateway`, `HTTPRoute` для public `/v1/...` на `api.oms.test`, ops `/v1/...` на `ops.oms.test` и инфраструктурных UI.
 
 ### `platform/contracts/`
 
-Содержит API-контракты и Postman collection:
+Содержит реестр API, собранные контракты и Postman collections:
 
-- `openapi_oms_microservices.json` - source of truth для API.
-- `postman_oms_microservices_collection.json` - Postman collection, генерируется из OpenAPI плюс overlay.
+- `api_resource_registry.yaml` — семейства, владельцы, major, exposure plane и префиксы.
+- `spec-sources.yaml` — пути к service-owned `api/openapi.yaml`.
+- `openapi_oms_public.json` — public bundle, собранный из фрагментов.
+- `openapi_oms_ops.json` — ops bundle, собранный из фрагментов.
+- `postman_oms_public_collection.json` — public Postman collection.
+- `postman_oms_ops_collection.json` — ops Postman collection.
+- `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` — переходный baseline, в сборке public/ops не участвуют.
 
 ### `platform/scripts/`
 
 Содержит automation scripts:
 
-- `generate_postman_collection.py` - генератор Postman collection из OpenAPI и overlay.
+- `generate_openapi_bundles.py` — сборка public/ops OpenAPI bundles и Postman collections из service-owned фрагментов.
+- `validate_api_registry.py` — валидация реестра семейств и префиксов.
+- `generate_postman_collection.py` - генератор переходного baseline.
 
 ### `platform/docs/`
 
@@ -87,23 +94,29 @@ platform/docs/
 - `POSTMAN_OPENAPI_WORKFLOW.md`
 - `SWAGGER_UPDATE_GUIDE.md`
 - `API_VERSIONING_AND_REPO_COMMITS.md`
-- 
+- `ARCHITECTURAL_DESIGN.md`
 
 ## Микросервисы
 
 ### Публичный API и Gateway
 
-Публичный API публикуется через Gateway на host `oms.local` с единым префиксом `/v1`. Имена OMS1–OMS5 остаются внутренней топологией и не входят в публичные URL.
+Public API публикуется через Gateway на `api.oms.test`, ops API — на `ops.oms.test`. Публичные URL используют `/v1/<family>/...`; имена OMS1–OMS5 остаются внутренней топологией и не входят в публичные URL.
 
-| Публичный префикс | Внутренний сервис |
-|---|---|
-| `/v1/auth`, `/v1/admin/users`, `/v1/admin/role-assignments`, `/v1/admin/operator-employment-periods`, `/v1/admin/external-memberships` | OMS1 |
-| `/v1/people`, `/v1/work-periods` | OMS2 |
-| `/v1/report-tasks`, `/v1/admin/problem-events` | OMS3 |
-| `/v1/notifications` | OMS4 |
-| `/v1/performers`, `/v1/shifts`, `/v1/clients`, `/v1/timesheets`, `/v1/operations`, `/v1/public`, `/v1/internal`, `/v1/external` | OMS5 |
+| Plane | Публичные префиксы | Backend prefixes | Сервис |
+|---|---|---|---|
+| public | `/v1/auth` | `/auth` | OMS1 |
+| public | `/v1/people`, `/v1/work-periods` | `/api/v1/people`, `/api/v1/work-periods` | OMS2 |
+| public | `/v1/report-tasks` | `/api/v1/report-tasks` | OMS3 |
+| public | `/v1/notifications/email` | `/notifications/email` | OMS4 |
+| public | `/v1/performers`, `/v1/shifts`, `/v1/shift-offers`, `/v1/clients`, `/v1/timesheets` | `/performers`, `/shifts`, `/public/shift-offers`, `/clients`, `/timesheets` | OMS5 |
+| ops | `/v1/users`, `/v1/role-assignments`, `/v1/operator-employment-periods`, `/v1/external-memberships` | `/admin/users`, `/admin/role-assignments`, `/admin/operator-employment-periods`, `/admin/external-memberships` | OMS1 |
+| ops | `/v1/reports/problem-events` | `/admin/problem-events` | OMS3 |
+| ops | `/v1/notifications/problem-events` | `/admin/problem-events` | OMS4 |
+| ops | `/v1/operations` | `/operations` | OMS5 |
 
-Для API-маршрутов Gateway не меняет путь: сервис получает `/v1/...`. Перенос функциональности между сервисами требует изменения только правила Gateway. Health и docs остаются операционными endpoints вне публичного контракта.
+Таблица показывает exposure plane и группы маршрутов; точный список маршрутов и rewrite-правил находится в `platform/k8s/gateway/httproutes.yaml`.
+
+Gateway переписывает публичный prefix во внутренний backend prefix. Вложенные пути наследуют major и plane своего семейства. Health endpoints остаются вне публичного контракта: `GET api.oms.test/health*` обслуживает OMS1, `GET ops.oms.test/omsN/health*` — соответствующий сервис.
 
 ### OMS1 auth service
 
@@ -388,41 +401,46 @@ kubectl -n oms get pvc oms2-postgres-data
 
 ## OpenAPI и Postman
 
-OpenAPI является source of truth:
+Source of truth распределён: команда владеет `OMS*/api/openapi.yaml`, а platform собирает два контракта:
 
 ```text
-platform/contracts/openapi_oms_microservices.json
+platform/contracts/openapi_oms_public.json
+platform/contracts/openapi_oms_ops.json
 ```
 
-Postman collection:
+Postman collections генерируются из тех же bundles:
 
 ```text
-platform/contracts/postman_oms_microservices_collection.json
+platform/contracts/postman_oms_public_collection.json
+platform/contracts/postman_oms_ops_collection.json
 ```
 
 Генерация:
 
 ```powershell
-python platform/scripts/generate_postman_collection.py
+python platform/scripts/generate_openapi_bundles.py
 ```
 
 Проверка:
 
 ```powershell
-python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
-python -m json.tool platform/contracts/postman_oms_microservices_collection.json > $null
+python platform/scripts/validate_api_registry.py
+python -m json.tool platform/contracts/openapi_oms_public.json > $null
+python -m json.tool platform/contracts/openapi_oms_ops.json > $null
+python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
 ```
 
 ## Swagger UI
 
-Общая Swagger UI страница запускается отдельным контейнером:
+Общая Swagger UI страница запускается отдельным контейнером. Для public bundle:
 
 ```powershell
-docker rm -f oms-swagger-ui 2>$null
+docker rm -f oms-swagger-ui-public 2>$null
 docker run -d --rm `
-  --name oms-swagger-ui `
+  --name oms-swagger-ui-public `
   -p 8088:8080 `
-  -e SWAGGER_JSON=/spec/platform/contracts/openapi_oms_microservices.json `
+  -e SWAGGER_JSON=/spec/platform/contracts/openapi_oms_public.json `
   -v "D:/ProjectsDocker/extrawork:/spec" `
   swaggerapi/swagger-ui:v5.17.14
 ```
@@ -433,7 +451,7 @@ docker run -d --rm `
 http://localhost:8088/
 ```
 
-Проверка и troubleshooting: `platform/docs/SWAGGER_UPDATE_GUIDE.md`.
+Для ops bundle используйте второй контейнер на порту `8089` и файл `openapi_oms_ops.json`. Текущая CORS-политика разрешает `Try it out` только для public API с origin `http://localhost:8088`; ops UI на `8089` предназначен для просмотра схемы. Подробности и troubleshooting: `platform/docs/SWAGGER_UPDATE_GUIDE.md`.
 
 Для этого контейнера не используется `/docs`. URL `/docs` относится только к встроенной документации FastAPI-сервисов, если конкретный сервис запущен напрямую или через `kubectl port-forward`.
 
@@ -458,11 +476,12 @@ kubectl apply -f platform/k8s/gateway/
 Проверка:
 
 ```powershell
-curl http://oms.local/oms1/health
-curl http://oms.local/oms2/health/
-curl http://oms.local/oms3/health/ready
-curl http://oms.local/oms4/health/ready
-curl http://oms.local/oms5/health/ready
+curl http://api.oms.test/health
+curl http://ops.oms.test/oms1/health
+curl http://ops.oms.test/oms2/health/
+curl http://ops.oms.test/oms3/health/ready
+curl http://ops.oms.test/oms4/health/ready
+curl http://ops.oms.test/oms5/health/ready
 ```
 
 ## API versioning
@@ -607,8 +626,11 @@ Kafka достаточно для MVP, если сообщения являют�
 
 ```powershell
 python -m compileall -q platform/scripts OMS1 OMS2 OMS3 OMS4 OMS5
-python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
-python -m json.tool platform/contracts/postman_oms_microservices_collection.json > $null
+python platform/scripts/validate_api_registry.py
+python -m json.tool platform/contracts/openapi_oms_public.json > $null
+python -m json.tool platform/contracts/openapi_oms_ops.json > $null
+python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
 kubectl apply --dry-run=client -f platform/k8s/namespace.yaml -f platform/k8s/kafka-dev.yaml -f platform/k8s/gateway/ -f OMS1/k8s -f OMS2/k8s -f OMS3/k8s -f OMS4/k8s -f OMS5/k8s
 ```
 
