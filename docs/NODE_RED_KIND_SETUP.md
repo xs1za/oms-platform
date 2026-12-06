@@ -349,7 +349,7 @@ kubectl exec -n oms deploy/rabbitmq -- rabbitmqctl -q list_queues name consumers
 
 Пилот операторской консоли problem events OMS3 и OMS4 на Dashboard 2.0. Консоль работает без RabbitMQ: в её flow нет узлов `amqp-in` и `amqp-broker`, RabbitMQ flow, broker `RabbitMQ_OMS_Fresh` и RabbitMQ credentials для неё не требуются.
 
-Нужны только Gateway `oms.local`, заголовок `X-Operational-Role: operations` и запущенные problem event workers OMS3/OMS4. Файл `platform/docs/Node-RED_flow_RabbitMQ_OMS.json` остаётся отдельным демо и в предусловия консоли не входит.
+Нужны только Ops Gateway `ops.oms.test`, заголовок `X-Operational-Role: operations` и запущенные problem event workers OMS3/OMS4. Файл `platform/docs/Node-RED_flow_RabbitMQ_OMS.json` остаётся отдельным демо и в предусловия консоли не входит.
 
 Перед импортом обязателен модуль Dashboard 2.0 `@flowfuse/node-red-dashboard@1.36.0`. Без него Node-RED показывает `Рабочая область содержит неизвестные типы узлов: ui-base, ui-theme, ui-page, ui-group, ui-control, ui-template, ui-table` и останавливает flow.
 

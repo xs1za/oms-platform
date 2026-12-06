@@ -236,7 +236,10 @@ Node должен быть `Ready`.
 
 ```text
 oms-gateway
-oms-web
+oms-api
+oms-api-anonymous
+oms-ops
+oms-ops-health
 prometheus
 kafka-ui
 rabbitmq
@@ -246,7 +249,8 @@ mailhog
 Host:
 
 ```text
-oms.local
+api.oms.test
+ops.oms.test
 prometheus.oms.local
 kafka.oms.local
 rabbitmq.oms.local
@@ -255,11 +259,10 @@ mailhog.oms.local
 
 Routes:
 
-- `/oms1`
-- `/oms2`
-- `/oms3`
-- `/oms4`
-- `/oms5`
+- `http://api.oms.test/health` - health OMS1
+- `http://api.oms.test/v1/...` - public API
+- `http://ops.oms.test/oms1/health` ... `http://ops.oms.test/oms5/health` - health OMS1-OMS5
+- `http://ops.oms.test/v1/...` - ops API
 - `http://prometheus.oms.local` - Prometheus UI
 - `http://kafka.oms.local` - AKHQ для Kafka
 - `http://rabbitmq.oms.local` - RabbitMQ Management UI
@@ -333,11 +336,12 @@ http://localhost:8001/docs
 ## Проверка снаружи после изменений
 
 ```powershell
-curl http://oms.local/oms1/health
-curl http://oms.local/oms2/health/
-curl http://oms.local/oms3/health/ready
-curl http://oms.local/oms4/health/ready
-curl http://oms.local/oms5/health/ready
+curl http://api.oms.test/health
+curl http://ops.oms.test/oms1/health
+curl http://ops.oms.test/oms2/health/
+curl http://ops.oms.test/oms3/health/ready
+curl http://ops.oms.test/oms4/health/ready
+curl http://ops.oms.test/oms5/health/ready
 curl http://prometheus.oms.local/-/ready
 curl http://kafka.oms.local
 curl http://rabbitmq.oms.local
