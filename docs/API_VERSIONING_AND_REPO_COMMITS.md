@@ -1,12 +1,12 @@
 # API versioning and multi-repo commit guide
 
-Документ описывает правила версионирования API и рекомендуемые коммиты для выбранной схемы `Multi-Repo`: каждая команда владеет отдельным репозиторием своего сервиса, а общие контракты и инфраструктура живут в platform repo.
+Документ описывает правила версионирования API и рекомендуемые коммиты для выбранной схемы `Multi-Repo`: каждая команда владеет отдельным репозиторием сервиса и его OpenAPI-фрагментом, а platform repo собирает из фрагментов общие public/ops контракты и хранит инфраструктуру.
 
 ## Репозитории
 
 Рекомендуемые GitHub repositories:
 
-- `oms-platform` - общие Kubernetes манифесты, OpenAPI, Postman collection, генераторы и документация.
+- `oms-platform` - реестр API, сборка public/ops OpenAPI и Postman, общие Kubernetes манифесты, генераторы и документация.
 - `oms1-auth-service` - OMS1 Auth Service.
 - `oms2-employee-service` - OMS2 Employee Service.
 - `oms3-report-service` - OMS3 Report Service.
@@ -17,60 +17,30 @@
 
 - Команда сервиса меняет только свой service repo.
 - Команда platform меняет `oms-platform`.
-- API-контракт меняется сначала в `oms-platform`, затем реализуется в service repo.
-- Изменение public API без обновления `platform/contracts/openapi_oms_microservices.json` запрещено.
+- Источник истины для операций API — service-owned `OMS*/api/openapi.yaml`. Platform собирает из них `openapi_oms_public.json` и `openapi_oms_ops.json`.
+- Изменение public API без обновления service-owned `api/openapi.yaml` и пересборки bundles запрещено.
 
 ## Версионирование API
 
 ### Формат
 
-Используем SemVer для общего API-контракта:
+Клиент видит только major версию семейства:
 
 ```text
-MAJOR.MINOR.PATCH
+/v<major>/<family>/...
 ```
 
-Версия хранится в:
+Major хранится в реестре:
 
 ```text
-platform/contracts/openapi_oms_microservices.json -> info.version
+platform/contracts/api_resource_registry.yaml -> families.<family>.major
 ```
 
-### PATCH
-
-PATCH повышается при изменениях без изменения поведения API:
-
-- исправление описаний;
-- исправление examples;
-- исправление Postman scripts/mock examples;
-- уточнение документации;
-- исправление неиспользуемых schemas без изменения requests/responses.
-
-Пример:
-
-```text
-0.1.0 -> 0.1.1
-```
-
-### MINOR
-
-MINOR повышается при backward-compatible изменениях:
-
-- добавлен новый endpoint;
-- добавлено необязательное поле request/response;
-- добавлен новый response code без удаления старого поведения;
-- добавлен новый enum value, если клиенты готовы к неизвестным значениям;
-- добавлен новый service-specific health endpoint.
-
-Пример:
-
-```text
-0.1.1 -> 0.2.0
-```
+Сейчас все семейства имеют `major: 1`. Полная SemVer-версия в URL не публикуется.
 
 ### MAJOR
 
-MAJOR повышается при breaking changes:
+Major повышается при breaking changes для конкретного семейства:
 
 - удален endpoint;
 - изменен URL или HTTP method;
@@ -80,11 +50,41 @@ MAJOR повышается при breaking changes:
 - response status изменен несовместимо;
 - изменена схема авторизации.
 
-Пример:
+Порядок для нового major:
 
-```text
-0.2.0 -> 1.0.0
-```
+1. Расширить `validate_api_registry.py`, который сейчас допускает только `major: 1`.
+2. В `api_resource_registry.yaml` повысить `major` и добавить новые `public_prefixes` вида `/v2/...`.
+3. Обновить пути в service-owned `OMS*/api/openapi.yaml`.
+4. Добавить маршруты Gateway для нового prefix.
+5. Пересобрать public/ops bundles и Postman collections.
+
+Старый major остается доступен до окончания окна deprecation. Для первого breaking-релиза окно deprecation по умолчанию равно 0.
+
+### MINOR
+
+Major не меняется при backward-compatible изменениях:
+
+- добавлен новый endpoint;
+- добавлено необязательное поле request/response;
+- добавлен новый response code без удаления старого поведения;
+- добавлен новый enum value, если клиенты готовы к неизвестным значениям;
+- добавлен новый service-specific health endpoint.
+
+URL остается `/v<major>/...`, пересобираются bundles и collections.
+
+### PATCH
+
+Major не меняется при изменениях без изменения поведения API:
+
+- исправление описаний;
+- исправление examples;
+- исправление Postman scripts/mock examples;
+- уточнение документации;
+- исправление неиспользуемых schemas без изменения requests/responses.
+
+### Версия bundle
+
+`info.version` в `openapi_oms_public.json` и `openapi_oms_ops.json` — служебная версия bundle, а не версия API для клиента. Ее задает `platform/scripts/generate_openapi_bundles.py`, сейчас `1.0.0`. Сгенерированные JSON не редактируются вручную. Версия API для клиента определяется `families.<family>.major` в реестре.
 
 ## Доменные версии и API/Ops контуры
 
@@ -111,12 +111,20 @@ platform/contracts/api_resource_registry.yaml
 - `platform/contracts/openapi_oms_public.json` — только `plane: public`;
 - `platform/contracts/openapi_oms_ops.json` — только `plane: ops`.
 
+Пути к фрагментам и ref заданы в:
+
+```text
+platform/contracts/spec-sources.yaml
+```
+
+`openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` — переходный baseline. Они не участвуют в сборке public/ops bundles, и новые изменения в них не вносятся.
+
 Примеры семейств:
 
-| Семейство | Владелец | Plane | Публичные префиксы |
+| Семейство | Владелец | Plane | Префиксы (`public_prefixes`) |
 |---|---|---|---|
 | `auth` | OMS1 | public | `/v1/auth` |
-| `identity` | OMS1 | ops | `/v1/users`, `/v1/role-assignments` |
+| `identity` | OMS1 | ops | `/v1/users`, `/v1/role-assignments`, `/v1/operator-employment-periods`, `/v1/external-memberships` |
 | `people` | OMS2 | public | `/v1/people`, `/v1/work-periods` |
 | `reporting` | OMS3 | public | `/v1/report-tasks` |
 | `report_problem_events` | OMS3 | ops | `/v1/reports/problem-events` |
@@ -128,32 +136,38 @@ platform/contracts/api_resource_registry.yaml
 | `timesheets` | OMS5 | public | `/v1/timesheets` |
 | `operations` | OMS5 | ops | `/v1/operations` |
 
-Gateway переписывает публичный prefix во внутренний backend prefix. Вложенные пути наследуют major и plane своего семейства. `/internal`, `/external/assignment-stats`, `/auth/service-token`, `/auth/verify`, `/omsN/health` и `/metrics` остаются внутренними.
+Gateway переписывает публичный prefix во внутренний backend prefix. Вложенные пути наследуют major и plane своего семейства. Внутренние префиксы заданы в `api_resource_registry.yaml -> internal_prefixes`: `/internal/performers`, `/internal/shifts`, `/external/assignment-stats`, `/auth/service-token`, `/auth/verify`, `/v1/internal`, `/v1/external`, `/v1/auth/service-token`, `/v1/auth/verify`, `/oms1/health`–`/oms5/health`, `/metrics`.
 
-`info.version` описывает версию опубликованного bundle. Major в URL определяется реестром и меняется только для затронутого семейства.
-
-Окно deprecation по умолчанию равно 0 для первого breaking-релиза.
+Major в URL определяется реестром и меняется только для затронутого семейства.
 
 ## Contract-first workflow
 
-1. Создать branch в `oms-platform`.
-2. Изменить `platform/contracts/openapi_oms_microservices.json`.
-3. Обновить generated Postman collection:
+1. Создать branch в service repo и изменить `OMS*/api/openapi.yaml`.
+2. Если меняются владелец, plane, major, публичный или backend prefix, обновить `platform/contracts/api_resource_registry.yaml`. Если меняется путь к спецификации или ref, обновить `platform/contracts/spec-sources.yaml`.
+3. В platform workspace пересобрать public/ops bundles и Postman collections:
 
 ```powershell
-python platform/scripts/generate_postman_collection.py
+python platform/scripts/generate_openapi_bundles.py
 ```
 
-4. Проверить JSON:
+Для Kind используйте `--local`: servers станут `http://api.oms.test` и `http://ops.oms.test`.
+
+4. Проверить реестр, JSON и unit-тесты:
 
 ```powershell
-python -m json.tool platform/contracts/openapi_oms_microservices.json > $null
-python -m json.tool platform/contracts/postman_oms_microservices_collection.json > $null
+python platform/scripts/validate_api_registry.py
+python -m json.tool platform/contracts/openapi_oms_public.json > $null
+python -m json.tool platform/contracts/openapi_oms_ops.json > $null
+python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+python -m pytest platform/tests/unit -q
 ```
 
-5. Открыть PR в `oms-platform` с описанием затронутых сервисов.
-6. После принятия contract PR команда сервиса реализует изменение в своем repo.
+5. Открыть PR в service repo. В `oms-platform` подготовить отдельный PR с реестром и пересобранными файлами. Если спецификация еще не в `main`, проверить сборку через `api-bundles` с нужным `omsN_ref`.
+6. После принятия platform PR и фиксации спецификации команда сервиса реализует поведение в коде.
 7. Platform repo обновляет deployment manifests или docs, если изменились ports, env vars, probes или Gateway API routes.
+
+`api-bundles` workflow пересобирает bundles из `main` всех репозиториев и падает, если закоммиченные файлы расходятся со спецификациями.
 
 ## Kafka и task queue boundaries
 
@@ -376,15 +390,19 @@ chore/k8s-probes
 
 Для platform PR:
 
-- `platform/contracts/openapi_oms_microservices.json` обновлен.
-- `platform/contracts/postman_oms_microservices_collection.json` перегенерирован.
-- `python -m json.tool` прошел для обоих JSON файлов.
+- При изменении семейства обновлен `platform/contracts/api_resource_registry.yaml`.
+- При изменении путей или ref обновлен `platform/contracts/spec-sources.yaml`.
+- `python platform/scripts/generate_openapi_bundles.py` выполнен, public/ops bundles и Postman collections закоммичены.
+- `python platform/scripts/validate_api_registry.py` прошел.
+- `python -m pytest platform/tests/unit -q` прошел.
+- `python -m json.tool` прошел для public/ops bundles и collections.
+- Для breaking change повышен `families.<family>.major`, добавлены новые префиксы и Gateway routes.
 - Если изменились k8s manifests, выполнен `kubectl apply --dry-run=client`.
-- Версия `info.version` повышена по SemVer.
+- Сгенерированные JSON не редактировались вручную.
 
 Для service PR:
 
-- Реализация соответствует принятому OpenAPI контракту.
+- Реализация соответствует service-owned `api/openapi.yaml` и собранному public/ops контракту.
 - Health endpoints работают.
 - Docker image собирается.
 - K8s manifests валидны.
