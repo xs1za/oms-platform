@@ -131,8 +131,8 @@ Gateway переписывает публичный prefix во внутренн
 Основные endpoints:
 
 - `POST /v1/auth/token`
-- `POST /v1/auth/service-token`
-- `GET /v1/auth/verify`
+- `POST /auth/service-token` - внутренний service-to-service endpoint
+- `GET /auth/verify` - внутренняя проверка токена
 - `GET /health`
 - `GET /health/live`
 - `GET /health/ready`
