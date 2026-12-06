@@ -418,17 +418,17 @@ platform/contracts/postman_oms_ops_collection.json
 Генерация:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
 
 Проверка:
 
 ```powershell
-python platform/scripts/validate_api_registry.py
-python -m json.tool platform/contracts/openapi_oms_public.json > $null
-python -m json.tool platform/contracts/openapi_oms_ops.json > $null
-python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
-python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_public.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_ops.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
 ```
 
 ## Swagger UI
@@ -625,12 +625,12 @@ Kafka достаточно для MVP, если сообщения являют�
 ## Проверки после изменений
 
 ```powershell
-python -m compileall -q platform/scripts OMS1 OMS2 OMS3 OMS4 OMS5
-python platform/scripts/validate_api_registry.py
-python -m json.tool platform/contracts/openapi_oms_public.json > $null
-python -m json.tool platform/contracts/openapi_oms_ops.json > $null
-python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
-python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+.\.venv\Scripts\python.exe -m compileall -q platform/scripts OMS1 OMS2 OMS3 OMS4 OMS5
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_public.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_ops.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
 kubectl apply --dry-run=client -f platform/k8s/namespace.yaml -f platform/k8s/kafka-dev.yaml -f platform/k8s/gateway/ -f OMS1/k8s -f OMS2/k8s -f OMS3/k8s -f OMS4/k8s -f OMS5/k8s
 ```
 

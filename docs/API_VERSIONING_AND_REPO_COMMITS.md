@@ -147,7 +147,7 @@ Major в URL определяется реестром и меняется то�
 3. В platform workspace пересобрать public/ops bundles и Postman collections:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
 
 Для Kind используйте `--local`: servers станут `http://api.oms.test` и `http://ops.oms.test`.
@@ -155,12 +155,12 @@ python platform/scripts/generate_openapi_bundles.py
 4. Проверить реестр, JSON и unit-тесты:
 
 ```powershell
-python platform/scripts/validate_api_registry.py
-python -m json.tool platform/contracts/openapi_oms_public.json > $null
-python -m json.tool platform/contracts/openapi_oms_ops.json > $null
-python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
-python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
-python -m pytest platform/tests/unit -q
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_public.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_ops.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+.\.venv\Scripts\python.exe -m pytest platform/tests/unit -q
 ```
 
 5. Открыть PR в service repo. В `oms-platform` подготовить отдельный PR с реестром и пересобранными файлами. Если спецификация еще не в `main`, проверить сборку через `api-bundles` с нужным `omsN_ref`.

@@ -92,17 +92,17 @@ Get-NetTCPConnection -LocalPort 8088,8089 -State Listen
 3. Пересоберите public/ops bundles:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
 
 4. Проверьте реестр и JSON:
 
 ```powershell
-python platform/scripts/validate_api_registry.py
-python -m json.tool platform/contracts/openapi_oms_public.json > $null
-python -m json.tool platform/contracts/openapi_oms_ops.json > $null
-python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
-python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_public.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_ops.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
 ```
 
 5. Обновите страницу Swagger UI в браузере. Public UI читает `openapi_oms_public.json`, ops UI — `openapi_oms_ops.json`.
@@ -122,7 +122,7 @@ Ctrl+F5
 Public/ops collections пересобираются тем же генератором:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
 
 Коллекции перезаписываются целиком. Ручные body, scripts и сохранённые ответы в них не сохраняются. Для сценариев с scripts используйте отдельные QA-коллекции.

@@ -54,16 +54,18 @@ Platform собирает четыре файла:
 Собрать из корня workspace:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
+
+Команды вызывают интерпретатор workspace virtualenv напрямую. Активировать venv не обязательно. Глобальный `python` может не содержать `pytest` и `pyyaml`.
 
 `--local` заменяет production servers на `http://api.oms.test` и `http://ops.oms.test`.
 
 Проверка:
 
 ```powershell
-python platform/scripts/validate_api_registry.py
-python -m pytest platform/tests/unit -q
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m pytest platform/tests/unit -q
 ```
 
 Переходные файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются baseline до завершения миграции и в сборке public/ops не участвуют.

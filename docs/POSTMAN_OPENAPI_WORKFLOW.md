@@ -13,8 +13,8 @@
 Команды выполняются из корня workspace:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
-python platform/scripts/generate_openapi_bundles.py --local
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
 `--local` заменяет production servers в OpenAPI на `http://api.oms.test` и `http://ops.oms.test`. Переменные `api_base_url` и `ops_base_url` в Postman collections уже указывают на эти адреса.
@@ -67,18 +67,18 @@ Body, path variables, query parameters, test scripts, pre-request scripts и с�
 3. Пересоберите bundles и collections:
 
 ```powershell
-python platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
 
 4. Проверьте реестр, JSON и unit-тесты:
 
 ```powershell
-python platform/scripts/validate_api_registry.py
-python -m json.tool platform/contracts/openapi_oms_public.json > $null
-python -m json.tool platform/contracts/openapi_oms_ops.json > $null
-python -m json.tool platform/contracts/postman_oms_public_collection.json > $null
-python -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
-python -m pytest platform/tests/unit -q
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_public.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_ops.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_public_collection.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/postman_oms_ops_collection.json > $null
+.\.venv\Scripts\python.exe -m pytest platform/tests/unit -q
 ```
 
 5. Импортируйте или обновите public/ops collections в Postman.
@@ -88,10 +88,10 @@ python -m pytest platform/tests/unit -q
 ## Проверка после генерации
 
 ```powershell
-python platform/scripts/validate_api_registry.py
-python -m json.tool platform/contracts/openapi_oms_public.json > $null
-python -m json.tool platform/contracts/openapi_oms_ops.json > $null
-python -m compileall -q platform/scripts
+.\.venv\Scripts\python.exe platform/scripts/validate_api_registry.py
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_public.json > $null
+.\.venv\Scripts\python.exe -m json.tool platform/contracts/openapi_oms_ops.json > $null
+.\.venv\Scripts\python.exe -m compileall -q platform/scripts
 ```
 
 ## Почему два контракта
