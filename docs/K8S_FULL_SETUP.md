@@ -118,6 +118,7 @@ OMS4_SERVICE_SECRET=change-me-oms4-service-secret
 # OMS5
 OMS5_POSTGRES_PASSWORD=change-me-oms5-postgres-password
 OMS5_SERVICE_SECRET=change-me-oms5-service-secret
+OMS5_INTERNAL_SERVICE_SECRET=change-me-oms5-internal-service-secret
 '@ | Set-Content -Encoding utf8 -Path "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 ```
 
@@ -125,7 +126,7 @@ OMS5_SERVICE_SECRET=change-me-oms5-service-secret
 
 ```powershell
 $envFile = "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
-$requiredKeys = @("POSTGRES_PASSWORD", "OMS2_POSTGRES_PASSWORD", "OMS3_POSTGRES_PASSWORD", "OMS4_POSTGRES_PASSWORD", "OMS5_POSTGRES_PASSWORD", "PERSON_DATA_ENCRYPTION_KEY", "PERSON_IDENTIFIER_HMAC_KEY")
+$requiredKeys = @("POSTGRES_PASSWORD", "OMS2_POSTGRES_PASSWORD", "OMS3_POSTGRES_PASSWORD", "OMS4_POSTGRES_PASSWORD", "OMS5_POSTGRES_PASSWORD", "OMS5_INTERNAL_SERVICE_SECRET", "PERSON_DATA_ENCRYPTION_KEY", "PERSON_IDENTIFIER_HMAC_KEY")
 $envValues = @{}
 Get-Content $envFile | Where-Object { $_ -match '^[^#]+=.*$' } | ForEach-Object { $parts = $_ -split '=', 2; $envValues[$parts[0]] = $parts[1] }
 $missingKeys = $requiredKeys | Where-Object { -not $envValues.ContainsKey($_) -or [string]::IsNullOrWhiteSpace($envValues[$_]) }
@@ -377,6 +378,7 @@ $oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | 
 $oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
 $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
@@ -391,6 +393,7 @@ kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms4-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
@@ -401,6 +404,8 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --from-literal=OMS2_SERVICE_SECRET="$oms2ServiceSecret" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f OMS1/k8s/
 kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
@@ -408,6 +413,8 @@ kubectl apply -f OMS3/k8s/
 kubectl apply -f OMS4/k8s/configmap.yaml -f OMS4/k8s/postgres.yaml -f OMS4/k8s/deployment.yaml -f OMS4/k8s/service.yaml
 kubectl apply -f OMS5/k8s/
 ```
+
+`oms3-secret` содержит `OMS5_INTERNAL_SERVICE_SECRET`, `oms5-secret` — `OMS2_SERVICE_SECRET` и `OMS5_INTERNAL_SERVICE_SECRET`. Без этих ключей внутренние маршруты OMS3 → OMS5 и OMS2 → OMS5 возвращают `401`, а Kind E2E падает на чтении Secret.
 
 Смена начальных паролей, service secrets, `OMS2_SECRET_KEY` и паролей PostgreSQL, а также сохранение и восстановление secrets описаны в разделе 24. При первом развертывании менять ничего не нужно: значения из `.env.k8s.oms1` уже применены.
 
@@ -686,6 +693,15 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: ops.oms.test" http://127.0.0.1/
 ### 11.1. Кластер создан
 
 Если все pod-ы `1/1 Running`, Gateway `Programmed=True`, а health/live/ready endpoints вернули `200`, развертывание нового кластера завершено. Дальше — проверка API (12), Postman (13) и обслуживание (14+).
+
+Проверить, что internal service secrets попали в OMS3 и OMS5:
+
+```powershell
+kubectl -n oms exec deploy/oms5 -- python -c "from app.settings import settings; print(len(settings.oms2_service_secret or ''), len(settings.oms5_internal_service_secret or ''))"
+kubectl -n oms exec deploy/oms3 -- python -c "from app.settings import settings; print(len(settings.oms5_internal_service_secret or ''))"
+```
+
+Ожидаемо: OMS5 печатает два числа больше `0`, OMS3 - одно число больше `0`. Если получен `0`, пересоздать `oms3-secret` и `oms5-secret` по разделу 8 и перезапустить `deployment/oms3` и `deployment/oms5`.
 
 Смена паролей и secrets в эту точку не входит: она описана в разделе 24.
 
@@ -1306,6 +1322,7 @@ $oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | 
 $oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
 $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
@@ -1320,6 +1337,7 @@ kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms4-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
@@ -1330,6 +1348,8 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --from-literal=OMS2_SERVICE_SECRET="$oms2ServiceSecret" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f OMS1/k8s/
 kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
@@ -2299,6 +2319,7 @@ $oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | 
 $oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
 $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
@@ -2313,6 +2334,7 @@ kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms4-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
@@ -2323,6 +2345,8 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --from-literal=OMS2_SERVICE_SECRET="$oms2ServiceSecret" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f OMS1/k8s/
 kubectl apply -f OMS2/k8s/configmap.yaml -f OMS2/k8s/postgres.yaml -f OMS2/k8s/deployment.yaml -f OMS2/k8s/operations-consumer.yaml -f OMS2/k8s/outbox-worker.yaml -f OMS2/k8s/service.yaml
@@ -2530,11 +2554,13 @@ $oms3PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms3PasswordSql = $oms3PostgresPassword.Replace("'", "''")
 kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -c "ALTER ROLE oms3 PASSWORD '$oms3PasswordSql';"
 $oms3ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS3_SERVICE_SECRET=' }) -replace '^OMS3_SERVICE_SECRET=', ''
+$oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms3PasswordForUrl = [Uri]::EscapeDataString($oms3PostgresPassword)
 kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms rollout restart deployment/oms3-postgres
 kubectl -n oms rollout restart deployment/oms3
@@ -2579,11 +2605,15 @@ $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms5PasswordSql = $oms5PostgresPassword.Replace("'", "''")
 kubectl -n oms exec deployment/oms5-postgres -- psql -U oms5 -d oms5 -c "ALTER ROLE oms5 PASSWORD '$oms5PasswordSql';"
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
+$oms2ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS2_SERVICE_SECRET=' }) -replace '^OMS2_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
 kubectl -n oms create secret generic oms5-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --from-literal=OMS2_SERVICE_SECRET="$oms2ServiceSecret" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms rollout restart deployment/oms5-postgres
 kubectl -n oms rollout restart deployment/oms5
@@ -2635,6 +2665,7 @@ $lines = @(
   "# OMS3"
   "OMS3_POSTGRES_PASSWORD=$(Get-SecretValue $oms3Secret POSTGRES_PASSWORD 'oms3-secret')"
   "OMS3_SERVICE_SECRET=$(Get-SecretValue $secret OMS3_SERVICE_SECRET 'oms1-secret')"
+  "OMS5_INTERNAL_SERVICE_SECRET=$(Get-SecretValue $oms3Secret OMS5_INTERNAL_SERVICE_SECRET 'oms3-secret')"
   ""
   "# OMS4"
   "OMS4_POSTGRES_PASSWORD=$(Get-SecretValue $oms4Secret POSTGRES_PASSWORD 'oms4-secret')"
@@ -2664,6 +2695,7 @@ $oms4ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | 
 $oms4PasswordForUrl = [Uri]::EscapeDataString($oms4PostgresPassword)
 $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_POSTGRES_PASSWORD=' }) -replace '^OMS5_POSTGRES_PASSWORD=', ''
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
+$oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
@@ -2678,6 +2710,7 @@ kubectl -n oms create secret generic oms3-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms3ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms3PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms3:$oms3PasswordForUrl@oms3-postgres:5432/oms3" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms4-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms4ServiceSecret" `
@@ -2688,6 +2721,8 @@ kubectl -n oms create secret generic oms5-secret `
   --from-literal=SERVICE_CLIENT_SECRET="$oms5ServiceSecret" `
   --from-literal=POSTGRES_PASSWORD="$oms5PostgresPassword" `
   --from-literal=DATABASE_URL="postgresql://oms5:$oms5PasswordForUrl@oms5-postgres:5432/oms5" `
+  --from-literal=OMS2_SERVICE_SECRET="$oms2ServiceSecret" `
+  --from-literal=OMS5_INTERNAL_SERVICE_SECRET="$oms5InternalServiceSecret" `
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 

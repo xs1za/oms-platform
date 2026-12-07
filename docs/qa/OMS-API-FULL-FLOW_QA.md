@@ -120,6 +120,8 @@ $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((ku
 
 ### 4.3. Настройка OMS5: `OMS2_SERVICE_SECRET`
 
+Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 8, создает `oms5-secret` с ключом `OMS2_SERVICE_SECRET`. На стенде, развернутом по этой инструкции, отдельная настройка не нужна.
+
 Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /internal/performers/sync`, `GET /internal/performers/by-person/{personId}` и `GET /v1/performers/{performerId}` возвращают `401 service_token_required` даже с правильным секретом.
 
 Проверка:
@@ -162,6 +164,8 @@ curl.exe -s -o NUL -w "%{http_code}\n" -H "X-Service-Token: $oms2ServiceSecret" 
 ### 4.4. Internal token OMS3 → OMS5
 
 OMS3 читает смены для отчёта через `GET /internal/shifts` в OMS5. Endpoint защищён заголовком `X-Service-Token`, значение берётся из `OMS5_INTERNAL_SERVICE_SECRET`. Секрет должен совпадать в `oms3-secret` и `oms5-secret`.
+
+Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 8, создает `OMS5_INTERNAL_SERVICE_SECRET` в обоих Secret. На стенде, развернутом по этой инструкции, отдельная настройка не нужна. Блок ниже применяется только к старому стенду.
 
 Сначала сравните существующие значения. Если они совпадают, переиспользуйте их, задайте internalB64 и декодируйте internalSecret, затем пропустите блок генерации и patch. Запускайте следующий блок только если оба секрета отсутствуют и стенд изолирован. При разных или частично отсутствующих значениях остановитесь и согласуйте исправление с владельцем стенда:
 

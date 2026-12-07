@@ -49,6 +49,8 @@ kubectl -n oms port-forward svc/oms5 8005:80
 kubectl -n oms port-forward svc/oms1 8001:80
 ```
 
+Перед запуском проверьте Secret. В `oms5-secret` должны быть ключи `OMS2_SERVICE_SECRET` и `OMS5_INTERNAL_SERVICE_SECRET`, в `oms3-secret` — `OMS5_INTERNAL_SERVICE_SECRET`. Раздел 8 `platform/docs/K8S_FULL_SETUP.md` создает их при развертывании.
+
 Запуск:
 
 ```powershell
