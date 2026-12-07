@@ -60,9 +60,11 @@ spec:
               value: "true"
             - name: OPENSEARCH_JAVA_OPTS
               value: -Xms2g -Xmx2g
+            - name: http.compression
+              value: "false"
           resources:
             requests:
-              cpu: "2"
+              cpu: "500m"
               memory: 4Gi
             limits:
               cpu: "2"
@@ -183,7 +185,7 @@ spec:
               containerPort: 9114
           resources:
             requests:
-              cpu: 100m
+              cpu: 20m
               memory: 64Mi
             limits:
               cpu: 250m
