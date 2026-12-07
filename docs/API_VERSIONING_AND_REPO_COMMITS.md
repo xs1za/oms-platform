@@ -121,20 +121,20 @@ platform/contracts/spec-sources.yaml
 
 Примеры семейств:
 
-| Семейство | Владелец | Plane | Префиксы (`public_prefixes`) |
-|---|---|---|---|
-| `auth` | OMS1 | public | `/v1/auth` |
-| `identity` | OMS1 | ops | `/v1/users`, `/v1/role-assignments`, `/v1/operator-employment-periods`, `/v1/external-memberships` |
-| `people` | OMS2 | public | `/v1/people`, `/v1/work-periods` |
-| `reporting` | OMS3 | public | `/v1/report-tasks` |
-| `report_problem_events` | OMS3 | ops | `/v1/reports/problem-events` |
-| `notifications` | OMS4 | public | `/v1/notifications` |
-| `notification_problem_events` | OMS4 | ops | `/v1/notifications/problem-events` |
-| `performers` | OMS5 | public | `/v1/performers` |
-| `scheduling` | OMS5 | public | `/v1/shifts`, `/v1/shift-offers` |
-| `clients` | OMS5 | public | `/v1/clients` |
-| `timesheets` | OMS5 | public | `/v1/timesheets` |
-| `operations` | OMS5 | ops | `/v1/operations` |
+| Семейство                     | Владелец | Plane  | Префиксы (`public_prefixes`)                                                                       |
+| ----------------------------- | -------- | ------ | -------------------------------------------------------------------------------------------------- |
+| `auth`                        | OMS1     | public | `/v1/auth`                                                                                         |
+| `identity`                    | OMS1     | ops    | `/v1/users`, `/v1/role-assignments`, `/v1/operator-employment-periods`, `/v1/external-memberships` |
+| `people`                      | OMS2     | public | `/v1/people`, `/v1/work-periods`                                                                   |
+| `reporting`                   | OMS3     | public | `/v1/report-tasks`                                                                                 |
+| `report_problem_events`       | OMS3     | ops    | `/v1/reports/problem-events`                                                                       |
+| `notifications`               | OMS4     | public | `/v1/notifications`                                                                                |
+| `notification_problem_events` | OMS4     | ops    | `/v1/notifications/problem-events`                                                                 |
+| `performers`                  | OMS5     | public | `/v1/performers`                                                                                   |
+| `scheduling`                  | OMS5     | public | `/v1/shifts`, `/v1/shift-offers`                                                                   |
+| `clients`                     | OMS5     | public | `/v1/clients`                                                                                      |
+| `timesheets`                  | OMS5     | public | `/v1/timesheets`                                                                                   |
+| `operations`                  | OMS5     | ops    | `/v1/operations`                                                                                   |
 
 Gateway переписывает публичный prefix во внутренний backend prefix. Вложенные пути наследуют major и plane своего семейства. Внутренние префиксы заданы в `api_resource_registry.yaml -> internal_prefixes`: `/internal/performers`, `/internal/shifts`, `/external/assignment-stats`, `/auth/service-token`, `/auth/verify`, `/v1/internal`, `/v1/external`, `/v1/auth/service-token`, `/v1/auth/verify`, `/oms1/health`–`/oms5/health`, `/metrics`.
 
@@ -150,7 +150,7 @@ Major в URL определяется реестром и меняется то�
 .\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
 ```
 
-Для Kind используйте `--local`: servers станут `http://api.oms.test` и `http://ops.oms.test`.
+Для Kind используйте параметр `--local`: servers станут `http://api.oms.test` и `http://ops.oms.test`.
 
 4. Проверить реестр, JSON и unit-тесты:
 
@@ -207,15 +207,15 @@ Kafka events в `platform/contracts` и service docs трактуются как
 
 RabbitMQ topology для problem events:
 
-| Exchange / Queue | Назначение |
-| --- | --- |
-| `problem-events.retry.exchange` | Direct exchange для публикации retry-сообщений |
-| `problem-events.reprocess.exchange` | Direct exchange для сообщений повторной обработки |
-| `problem-events.retry.5m` | TTL queue на 5 минут с DLX в `problem-events.reprocess.exchange` |
-| `problem-events.retry.15m` | TTL queue на 15 минут с DLX в `problem-events.reprocess.exchange` |
-| `problem-events.retry.1h` | TTL queue на 1 час с DLX в `problem-events.reprocess.exchange` |
-| `problem-events.reprocess` | Очередь автоматической повторной обработки после TTL |
-| `problem-events.reprocess.manual` | Очередь ручной повторной обработки после действия операционного пользователя |
+| Exchange / Queue                    | Назначение                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| `problem-events.retry.exchange`     | Direct exchange для публикации retry-сообщений                               |
+| `problem-events.reprocess.exchange` | Direct exchange для сообщений повторной обработки                            |
+| `problem-events.retry.5m`           | TTL queue на 5 минут с DLX в `problem-events.reprocess.exchange`             |
+| `problem-events.retry.15m`          | TTL queue на 15 минут с DLX в `problem-events.reprocess.exchange`            |
+| `problem-events.retry.1h`           | TTL queue на 1 час с DLX в `problem-events.reprocess.exchange`               |
+| `problem-events.reprocess`          | Очередь автоматической повторной обработки после TTL                         |
+| `problem-events.reprocess.manual`   | Очередь ручной повторной обработки после действия операционного пользователя |
 
 RabbitMQ delayed message exchange plugin не используется. Задержка retry реализуется только через dead-letter exchange + TTL queues.
 
@@ -223,22 +223,22 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 
 Рекомендуемая эволюция после подтверждения бизнес-гипотезы:
 
-| Этап | Решение | Обоснование |
-| --- | --- | --- |
-| Учебный прототип | Kafka only | Меньше инфраструктуры, достаточно для domain events |
-| MVP в production-like окружении | Kafka + явные границы command tasks в коде | Не усложняем систему до появления реальной нагрузки, но не смешиваем events и commands |
-| Первые критичные background jobs | RabbitMQ + lightweight workers | Получаем retry, delayed retry, DLQ и one-worker processing без Celery runtime |
-| Рост нагрузки | Раздельное масштабирование API, workers, Kafka consumers | API остается быстрым, фоновые задачи масштабируются отдельно |
-| Зрелый продукт | Observability, DLQ tooling, idempotency keys, worker autoscaling | Снижаем операционные риски и стоимость сопровождения |
+| Этап                             | Решение                                                          | Обоснование                                                                            |
+| -------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Учебный прототип                 | Kafka only                                                       | Меньше инфраструктуры, достаточно для domain events                                    |
+| MVP в production-like окружении  | Kafka + явные границы command tasks в коде                       | Не усложняем систему до появления реальной нагрузки, но не смешиваем events и commands |
+| Первые критичные background jobs | RabbitMQ + lightweight workers                                   | Получаем retry, delayed retry, DLQ и one-worker processing без Celery runtime          |
+| Рост нагрузки                    | Раздельное масштабирование API, workers, Kafka consumers         | API остается быстрым, фоновые задачи масштабируются отдельно                           |
+| Зрелый продукт                   | Observability, DLQ tooling, idempotency keys, worker autoscaling | Снижаем операционные риски и стоимость сопровождения                                   |
 
 Сравнение вариантов:
 
-| Вариант | Плюсы | Минусы |
-| --- | --- | --- |
-| Kafka для всего | Простая инфраструктура на старте; replay/audit; fan-out | Неестественная модель для commands; retry/DLQ придется строить самостоятельно |
-| RabbitMQ | Хорошая command queue; acknowledgements; routing; DLQ | Еще один broker в эксплуатации |
+| Вариант                        | Плюсы                                                                            | Минусы                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Kafka для всего                | Простая инфраструктура на старте; replay/audit; fan-out                          | Неестественная модель для commands; retry/DLQ придется строить самостоятельно           |
+| RabbitMQ                       | Хорошая command queue; acknowledgements; routing; DLQ                            | Еще один broker в эксплуатации                                                          |
 | Lightweight workers + RabbitMQ | Прозрачная реализация без Celery; явный контроль retry/DLQ; меньше runtime-магии | Retry/backoff/DLQ нужно реализовать дисциплинированно в worker code и RabbitMQ topology |
-| Celery + RabbitMQ | Готовые retry/backoff patterns | Не выбран для MVP, добавляет Celery runtime и task-signature discipline |
+| Celery + RabbitMQ              | Готовые retry/backoff patterns                                                   | Не выбран для MVP, добавляет Celery runtime и task-signature discipline                 |
 
 Правило для PR: если изменение добавляет командную background task, PR должен явно указать RabbitMQ queue, retry/DLQ поведение и worker ownership.
 
@@ -260,52 +260,52 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 
 Коды проектов:
 
-| Код | Назначение |
-| --- | --- |
-| `OMS1` | OMS1 Auth Service |
-| `OMS2` | OMS2 Employee Service |
-| `OMS3` | OMS3 Report Service |
-| `OMS4` | OMS4 Notification Service |
-| `OMS5` | OMS5 Operations Service |
-| `OMS` | Общие кросс-сервисные задачи и epics |
+| Код     | Назначение                                                        |
+| ------- | ----------------------------------------------------------------- |
+| `OMS1`  | OMS1 Auth Service                                                 |
+| `OMS2`  | OMS2 Employee Service                                             |
+| `OMS3`  | OMS3 Report Service                                               |
+| `OMS4`  | OMS4 Notification Service                                         |
+| `OMS5`  | OMS5 Operations Service                                           |
+| `OMS`   | Общие кросс-сервисные задачи и epics                              |
 | `INFRA` | Инфраструктура: Kafka, RabbitMQ, Kubernetes, Gateway API, brokers |
-| `QA` | Тест-планы и тест-кейсы |
-| `DOC` | Документация, инструкции, OpenAPI/Postman |
+| `QA`    | Тест-планы и тест-кейсы                                           |
+| `DOC`   | Документация, инструкции, OpenAPI/Postman                         |
 
 Коды областей:
 
-| Код | Назначение |
-| --- | --- |
-| `INT` | Интеграции, Kafka events, producer/consumer, межсервисные контракты |
-| `BACK` | Backend business logic |
-| `ADMIN` | Admin endpoints и операционные функции |
-| `OPS` | Эксплуатация, стенды, deployment, topology |
-| `API` | OpenAPI, Postman, API contracts |
-| `QA` | Тестирование |
-| `FIX` | Исправление дефектов |
-| `SEC` | Безопасность и доступы |
+| Код     | Назначение                                                          |
+| ------- | ------------------------------------------------------------------- |
+| `INT`   | Интеграции, Kafka events, producer/consumer, межсервисные контракты |
+| `BACK`  | Backend business logic                                              |
+| `ADMIN` | Admin endpoints и операционные функции                              |
+| `OPS`   | Эксплуатация, стенды, deployment, topology                          |
+| `API`   | OpenAPI, Postman, API contracts                                     |
+| `QA`    | Тестирование                                                        |
+| `FIX`   | Исправление дефектов                                                |
+| `SEC`   | Безопасность и доступы                                              |
 
 Примеры кодов для текущей инициативы:
 
-| Код | Название |
-| --- | --- |
-| `OMS-INT-0001` | Epic: интеграция событий изменения статуса смены |
-| `OMS5-INT-0001` | Kafka-событие изменения статуса смены в OMS5 |
-| `OMS3-INT-0001` | Consumer `operations.shift.status_changed` в OMS3 и stale report cache |
-| `OMS4-INT-0001` | Consumer `operations.shift.status_changed` в OMS4 и решение по уведомлениям |
-| `OMS3-ADMIN-0001` | `problem_events` и admin endpoints в OMS3 |
-| `OMS4-ADMIN-0001` | `problem_events` и admin endpoints в OMS4 |
-| `OMS-ADMIN-0001` | Problem events: PostgreSQL, API и журнал ручных действий |
-| `OMS-ADMIN-0002` | Problem events: асинхронная обработка, audit pipeline и ретенция |
-| `OMS-ADMIN-0003` | Консоль problem events: курсорная пагинация, карточка и статусы действий |
-| `OMS3-INT-0002` | Retry/reprocess Kafka-событий через RabbitMQ в OMS3 |
-| `OMS4-INT-0002` | Retry/reprocess Kafka-событий через RabbitMQ в OMS4 |
-| `INFRA-OPS-0001` | RabbitMQ DLX/TTL topology для `problem_events` |
-| `DOC-API-0001` | OpenAPI/Postman для `problem_events` |
-| `QA-INT-0001` | Тест-план Kafka-события изменения статуса смены |
-| `QA-INT-0002` | Тест-план retry/pending/DLQ для problem events |
-| `QA-OPS-0001` | Тест-кейсы RabbitMQ DLX/TTL topology |
-| `QA-ADMIN-0001` | Тест-кейсы admin endpoints `problem_events` |
+| Код               | Название                                                                    |
+| ----------------- | --------------------------------------------------------------------------- |
+| `OMS-INT-0001`    | Epic: интеграция событий изменения статуса смены                            |
+| `OMS5-INT-0001`   | Kafka-событие изменения статуса смены в OMS5                                |
+| `OMS3-INT-0001`   | Consumer `operations.shift.status_changed` в OMS3 и stale report cache      |
+| `OMS4-INT-0001`   | Consumer `operations.shift.status_changed` в OMS4 и решение по уведомлениям |
+| `OMS3-ADMIN-0001` | `problem_events` и admin endpoints в OMS3                                   |
+| `OMS4-ADMIN-0001` | `problem_events` и admin endpoints в OMS4                                   |
+| `OMS-ADMIN-0001`  | Problem events: PostgreSQL, API и журнал ручных действий                    |
+| `OMS-ADMIN-0002`  | Problem events: асинхронная обработка, audit pipeline и ретенция            |
+| `OMS-ADMIN-0003`  | Консоль problem events: курсорная пагинация, карточка и статусы действий    |
+| `OMS3-INT-0002`   | Retry/reprocess Kafka-событий через RabbitMQ в OMS3                         |
+| `OMS4-INT-0002`   | Retry/reprocess Kafka-событий через RabbitMQ в OMS4                         |
+| `INFRA-OPS-0001`  | RabbitMQ DLX/TTL topology для `problem_events`                              |
+| `DOC-API-0001`    | OpenAPI/Postman для `problem_events`                                        |
+| `QA-INT-0001`     | Тест-план Kafka-события изменения статуса смены                             |
+| `QA-INT-0002`     | Тест-план retry/pending/DLQ для problem events                              |
+| `QA-OPS-0001`     | Тест-кейсы RabbitMQ DLX/TTL topology                                        |
+| `QA-ADMIN-0001`   | Тест-кейсы admin endpoints `problem_events`                                 |
 
 Если GitHub Issue затрагивает несколько сервисов, предпочтительно разбить ее на сервисные задачи и инфраструктурную задачу. Если дробление временно нецелесообразно, используйте общий код `OMS-*` и перечислите сервисные коды в разделе связей.
 
@@ -368,7 +368,6 @@ chore/k8s-probes
 - `test` - тесты.
 - `refactor` - изменение кода без изменения поведения.
 - `contract` - изменение API-контракта в platform repo.
-
 
 ## GitHub Issues и pull requests
 
