@@ -263,6 +263,19 @@ data:
               summary: OpenSearch JVM heap usage is above 85 percent
               description: The OpenSearch JVM is under memory pressure.
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+  namespace: oms
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 5Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -272,6 +285,8 @@ metadata:
     app: prometheus
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: prometheus
@@ -287,7 +302,8 @@ spec:
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
-            - --storage.tsdb.retention.time=24h
+            - --storage.tsdb.retention.time=14d
+            - --storage.tsdb.retention.size=4GB
             - --web.enable-lifecycle
           ports:
             - name: http
@@ -319,7 +335,8 @@ spec:
           configMap:
             name: prometheus-rules
         - name: data
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: prometheus-data
 ---
 apiVersion: apps/v1
 kind: Deployment
