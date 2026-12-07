@@ -47,7 +47,7 @@ docker exec mynodered npm ls --prefix /data @flowfuse/node-red-dashboard
 
 1. Открыть Node-RED UI `http://localhost:1880`.
 2. Menu → Import.
-3. Выбрать `platform/docs/Node-RED_dashboard_problem_events.json`.
+3. Выбрать `platform/k8s/node_red/Node-RED_dashboard_problem_events.json`.
 4. Нажать Import. Если flow уже импортирован, выбрать Replace.
 5. Нажать Deploy.
 
