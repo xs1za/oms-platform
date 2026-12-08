@@ -2,14 +2,15 @@
 
 `oms-platform` содержит общую инфраструктуру, API-контракты и документацию для локальной работы с OMS1-OMS5 в Kubernetes/kind.
 
-Репозитории сервисов:
+Каждая команда владеет своим service repository. Локальный workspace содержит `platform` и клоны сервисных репозиториев рядом:
 
 ```text
-oms1-auth-service
-oms2-employee-service
-oms3-report-service
-oms4-notification-service
-oms5-operations-service
+OMS1/       oms1-auth-service
+OMS2/       oms2-employee-service
+OMS3/       oms3-report-service
+OMS4/       oms4-notification-service
+OMS5/       oms5-operations-service
+platform/   oms-platform
 ```
 
 ## Структура
@@ -73,6 +74,8 @@ Platform собирает четыре файла:
 ## Основные документы
 
 - `docs/K8S_FULL_SETUP.md` - локальный запуск Kubernetes/kind.
+- `docs/NODE_RED_KIND_SETUP.md` - установка Node-RED и подключение к kind.
+- `docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md` - панель problem events в Node-RED.
 - `docs/PROBLEM_EVENT_WORKERS_PRODUCTION_RUNBOOK.md` - production-развертывание workers OMS3/OMS4.
 - `docs/AUDIT_PIPELINE.md` - Kafka topic, consumer, OpenSearch, ISM, replay и алерты audit-событий.
 - `docs/OPENSEARCH_RUNBOOK.md` - эксплуатация OpenSearch, поиск, Dashboards, ISM и диагностика.
