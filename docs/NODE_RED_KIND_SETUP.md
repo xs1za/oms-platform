@@ -178,6 +178,12 @@ docker restart mynodered
 docker exec mynodered ls /data/node_modules/@meowwolf
 ```
 
+ожидаемо:
+
+```
+node-red-contrib-amqp
+```
+
 ## 6. Импорт flow
 
 1. Menu → Import.
@@ -305,16 +311,16 @@ UI будет доступен по `http://localhost:15672`.
 
 ## 9. Troubleshooting
 
-| Симптом                                 | Причина                                                                | Решение                                                                                             |
-| --------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `connect ECONNREFUSED 172.18.0.2:32124` | Контейнер не в сети kind, неверный IP или сервис имеет тип `ClusterIP` | Повторить `docker network connect kind mynodered`, проверить IP и `kubectl get svc rabbitmq -n oms` |
-| `ACCESS_REFUSED - Login was refused`    | Неверные логин, пароль или vhost                                       | Проверить `oms` / `oms` и `Virtual Host = /`                                                        |
-| `NOT_FOUND - no queue '...node-red'`    | Flow не задеплоен или узлы `amqp-in` в ошибке                          | Deploy flow, проверить статусы узлов и лог контейнера                                               |
-| Сообщения не появляются в debug         | Node-RED читает рабочую очередь или включен фильтр debug-панели        | Проверить имена очередей (`*.node-red`) и фильтр `all nodes` / `all`                                |
-| `406 PRECONDITION_FAILED`               | Очередь уже существует с другими аргументами                           | Удалить конфликтующую очередь или привести аргументы к существующим                                 |
-| После пересоздания контейнера нет связи | Потеряно подключение к сети kind                                       | Выполнить `docker network connect kind mynodered`                                                   |
-| `amqplib` соединений `12`, у `*.node-red` по 2 consumer | Повторный Deploy оставил старые AMQP-соединения плагина                | Перезапустить `docker restart mynodered` и повторить проверку раздела 8.3                            |
-| NodePort отличается от `32124`          | Порты назначены автоматически                                          | Выполнить patch с явными `nodePort` из шага 4                                                       |
+| Симптом                                                 | Причина                                                                | Решение                                                                                             |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `connect ECONNREFUSED 172.18.0.2:32124`                 | Контейнер не в сети kind, неверный IP или сервис имеет тип `ClusterIP` | Повторить `docker network connect kind mynodered`, проверить IP и `kubectl get svc rabbitmq -n oms` |
+| `ACCESS_REFUSED - Login was refused`                    | Неверные логин, пароль или vhost                                       | Проверить `oms` / `oms` и `Virtual Host = /`                                                        |
+| `NOT_FOUND - no queue '...node-red'`                    | Flow не задеплоен или узлы `amqp-in` в ошибке                          | Deploy flow, проверить статусы узлов и лог контейнера                                               |
+| Сообщения не появляются в debug                         | Node-RED читает рабочую очередь или включен фильтр debug-панели        | Проверить имена очередей (`*.node-red`) и фильтр `all nodes` / `all`                                |
+| `406 PRECONDITION_FAILED`                               | Очередь уже существует с другими аргументами                           | Удалить конфликтующую очередь или привести аргументы к существующим                                 |
+| После пересоздания контейнера нет связи                 | Потеряно подключение к сети kind                                       | Выполнить `docker network connect kind mynodered`                                                   |
+| `amqplib` соединений `12`, у `*.node-red` по 2 consumer | Повторный Deploy оставил старые AMQP-соединения плагина                | Перезапустить `docker restart mynodered` и повторить проверку раздела 8.3                           |
+| NodePort отличается от `32124`                          | Порты назначены автоматически                                          | Выполнить patch с явными `nodePort` из шага 4                                                       |
 
 Лог Node-RED:
 
@@ -324,18 +330,18 @@ docker logs mynodered --tail 100
 
 ## 10. Значения текущего стенда
 
-| Параметр                 | Значение                                               |
-| ------------------------ | ------------------------------------------------------ |
-| kind-кластер             | `oms-cluster`                                          |
-| Docker network           | `kind`                                                 |
-| Control-plane container  | `oms-cluster-control-plane`                            |
-| Node-RED                 | `nodered/node-red` 5.0.10, container `mynodered`       |
-| IP для amqp-broker       | `172.18.0.2`                                           |
-| AMQP NodePort            | `32124`                                                |
-| Management NodePort      | `31252`                                                |
-| Virtual Host             | `/`                                                    |
-| RabbitMQ user / password | `oms` / `oms`                                          |
-| Node-RED UI              | `http://localhost:1880`                                |
+| Параметр                 | Значение                                                |
+| ------------------------ | ------------------------------------------------------- |
+| kind-кластер             | `oms-cluster`                                           |
+| Docker network           | `kind`                                                  |
+| Control-plane container  | `oms-cluster-control-plane`                             |
+| Node-RED                 | `nodered/node-red` 5.0.10, container `mynodered`        |
+| IP для amqp-broker       | `172.18.0.2`                                            |
+| AMQP NodePort            | `32124`                                                 |
+| Management NodePort      | `31252`                                                 |
+| Virtual Host             | `/`                                                     |
+| RabbitMQ user / password | `oms` / `oms`                                           |
+| Node-RED UI              | `http://localhost:1880`                                 |
 | Flow                     | `platform/k8s/node_red/Node-RED_flow_RabbitMQ_OMS.json` |
 
 Панель problem events в эту таблицу не входит: она использует другой flow и устанавливается после Node-RED по `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
