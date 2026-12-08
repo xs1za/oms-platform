@@ -1,0 +1,6 @@
+**/.env
+**/.env.k8s*
+**/*.pem
+**/*.key
+**/secrets/
+**/secret.yaml

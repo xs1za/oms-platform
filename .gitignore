@@ -5,6 +5,12 @@ __pycache__/
 .env
 *.env
 .runtime/
+.env.k8s*
+*.pem
+*.key
+secrets/
+k8s/envoy-gateway-install.yaml
+k8s/secret.yaml
 issues_github/
 SMART_DEVELOPMENT_TASK_TEMPLATE.md
 DOCKER_TUNING.md
