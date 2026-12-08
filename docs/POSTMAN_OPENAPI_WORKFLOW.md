@@ -54,11 +54,15 @@ Source of truth распределён: команда владеет `api/opena
 - папки по `x-oms-api-family`, например `auth`, `people`, `scheduling`;
 - имя запроса из `operationId`, например `oms1UserToken`;
 - method, URL, `Accept: application/json` и summary операции в поле `description`;
-- security-заголовки из OpenAPI: `bearerAuth` → `Authorization: Bearer {{access_token}}`, `serviceTokenAuth` → `X-Service-Token: {{service_token}}`.
+- security-заголовки из OpenAPI: `bearerAuth` → `Authorization: Bearer {{access_token}}`, `serviceTokenAuth` → `X-Service-Token: {{service_token}}`;
+- body в режиме raw JSON из `requestBody.content.application/json`: сначала `example`, затем первый именованный `examples`, затем пример, собранный по схеме;
+- path variables в формате `{{param}}` и одноимённые collection variables с пустым значением;
+- обязательные query-параметры со значениями из `example`, `default` или схемы;
+- сохранённые примеры ответов из `responses`: код, description, `Content-Type`, тело из `example`, `examples` или схемы и `originalRequest`.
 
-Body, path variables, query parameters, test scripts, pre-request scripts и сохранённые примеры ответов в generated collection не переносятся. Path variables остаются шаблонами `{...}` в URL; заполняйте их в Postman. Body заполняйте по схеме из OpenAPI или по инструкции QA.
+Тело запроса и примеры ответов берутся из service-owned `api/openapi.yaml`. Если пример в спецификации неточный, исправляйте его там, а не в generated collection: следующая пересборка заменит файл целиком. Для схем без примеров генератор собирает правдоподобные значения, а рекурсивные схемы обрывает, чтобы не зациклиться.
 
-Если нужны сценарии с scripts и mock responses, храните их отдельно, а не правьте generated collection. Переменная `internal_service_token` нужна для прямых внутренних вызовов в QA-сценариях; внутренние endpoints в public/ops bundles не попадают.
+Test scripts, pre-request scripts и mock responses не переносятся: в OpenAPI для них нет источника. Если нужны сценарии с scripts и mock responses, храните их отдельно, а не правьте generated collection. Переменная `internal_service_token` нужна для прямых внутренних вызовов в QA-сценариях; внутренние endpoints в public/ops bundles не попадают.
 
 ## Порядок внесения изменений
 

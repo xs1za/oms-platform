@@ -171,6 +171,193 @@ class OpenApiBundleTest(unittest.TestCase):
             headers,
         )
 
+    def test_postman_includes_request_body_and_response_examples(self):
+        bundle = {
+            "paths": {
+                "/v1/auth/token": {
+                    "post": {
+                        "operationId": "oms1Login",
+                        "summary": "OMS1 user token",
+                        "security": [],
+                        "x-oms-api-family": "auth",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "#/components/schemas/TokenRequest"},
+                                    "example": {
+                                        "username": "+375291234567",
+                                        "password": "test-password",
+                                    },
+                                }
+                            },
+                        },
+                        "responses": {
+                            "200": {
+                                "description": "Token issued",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {"$ref": "#/components/schemas/TokenResponse"},
+                                        "example": {"access_token": "jwt", "token_type": "bearer"},
+                                    }
+                                },
+                            }
+                        },
+                    }
+                }
+            },
+            "components": {"schemas": {}},
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        item = collection["item"][0]["item"][0]
+        body = item["request"]["body"]
+        self.assertEqual(body["mode"], "raw")
+        self.assertEqual(body["options"]["raw"]["language"], "json")
+        self.assertEqual(
+            json.loads(body["raw"]),
+            {"username": "+375291234567", "password": "test-password"},
+        )
+        example = item["response"][0]
+        self.assertEqual(example["code"], 200)
+        self.assertEqual(example["status"], "Token issued")
+        self.assertEqual(
+            json.loads(example["body"]),
+            {"access_token": "jwt", "token_type": "bearer"},
+        )
+        self.assertEqual(
+            example["header"],
+            [{"key": "Content-Type", "value": "application/json"}],
+        )
+        self.assertEqual(example["originalRequest"]["method"], "POST")
+        self.assertEqual(example["originalRequest"]["url"], "{{api_base_url}}/v1/auth/token")
+
+    def test_postman_converts_path_variables_and_required_query_parameters(self):
+        bundle = {
+            "paths": {
+                "/v1/things/{thingId}": {
+                    "get": {
+                        "operationId": "oms1Thing",
+                        "x-oms-api-family": "things",
+                        "parameters": [
+                            {"$ref": "#/components/parameters/ThingId"},
+                            {
+                                "name": "limit",
+                                "in": "query",
+                                "required": True,
+                                "schema": {"type": "integer", "default": 5},
+                            },
+                            {
+                                "name": "cursor",
+                                "in": "query",
+                                "required": False,
+                                "schema": {"type": "string"},
+                            },
+                        ],
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                }
+            },
+            "components": {
+                "parameters": {
+                    "ThingId": {
+                        "name": "thingId",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    }
+                }
+            },
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        request = collection["item"][0]["item"][0]["request"]
+        self.assertEqual(
+            request["url"],
+            "{{api_base_url}}/v1/things/{{thingId}}?limit=5",
+        )
+        variables = {variable["key"]: variable["value"] for variable in collection["variable"]}
+        self.assertEqual(variables["thingId"], "")
+
+    def test_postman_generates_body_from_schema_without_examples(self):
+        bundle = {
+            "paths": {
+                "/v1/nodes": {
+                    "post": {
+                        "operationId": "oms1CreateNode",
+                        "x-oms-api-family": "nodes",
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {"$ref": "#/components/schemas/Node"}
+                                }
+                            }
+                        },
+                        "responses": {},
+                    }
+                }
+            },
+            "components": {
+                "schemas": {
+                    "Node": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "kind": {"type": "string", "enum": ["head", "division"]},
+                            "parent": {"$ref": "#/components/schemas/Node"},
+                        },
+                    }
+                }
+            },
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        body = collection["item"][0]["item"][0]["request"]["body"]
+        self.assertEqual(json.loads(body["raw"]), {"name": "string", "kind": "head"})
+
+    def test_postman_uses_first_named_example_and_resolves_response_refs(self):
+        bundle = {
+            "paths": {
+                "/v1/tasks": {
+                    "post": {
+                        "operationId": "oms3CreateTask",
+                        "x-oms-api-family": "reports",
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "object"},
+                                    "examples": {
+                                        "first": {"value": {"reportType": "shifts"}},
+                                        "second": {"value": {"reportType": "people"}},
+                                    },
+                                }
+                            }
+                        },
+                        "responses": {"401": {"$ref": "#/components/responses/Unauthorized"}},
+                    }
+                }
+            },
+            "components": {
+                "responses": {
+                    "Unauthorized": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"detail": {"type": "string"}},
+                                }
+                            }
+                        },
+                    }
+                }
+            },
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        item = collection["item"][0]["item"][0]
+        self.assertEqual(json.loads(item["request"]["body"]["raw"]), {"reportType": "shifts"})
+        response = item["response"][0]
+        self.assertEqual(response["code"], 401)
+        self.assertEqual(response["status"], "Unauthorized")
+        self.assertEqual(json.loads(response["body"]), {"detail": "string"})
+
     def test_duplicate_operation_id_fails(self):
         self.write_spec(
             self.root / "OMS1" / "openapi.yaml",
