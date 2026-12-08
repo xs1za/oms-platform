@@ -134,8 +134,11 @@ Gateway переписывает публичный prefix во внутренн
 - `POST /auth/service-token` - внутренний service-to-service endpoint
 - `GET /auth/verify` - внутренняя проверка токена
 - `GET /health`
+- `GET /health/`
 - `GET /health/live`
+- `GET /health/live/`
 - `GET /health/ready`
+- `GET /health/ready/`
 
 ### OMS2 employee service
 
@@ -163,8 +166,11 @@ Gateway переписывает публичный prefix во внутренн
 - `POST /v1/people/{personId}/addresses`
 - `POST /v1/people/{personId}/documents`
 - `POST /v1/people/{personId}/identifiers`
+- `GET /health`
 - `GET /health/`
+- `GET /health/live`
 - `GET /health/live/`
+- `GET /health/ready`
 - `GET /health/ready/`
 
 ### OMS3 report service

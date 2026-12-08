@@ -143,7 +143,7 @@ OMS5_INTERNAL_SERVICE_SECRET=change-me-oms5-internal-service-secret
 '@ | Set-Content -Encoding utf8 -Path "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 ```
 
-OMS1 подписывает access tokens алгоритмом RS256, поэтому переменная `JWT_SECRET_KEY` больше не используется. Вместо неё в `.env.k8s.oms1` нужен PEM private RSA key в `JWT_PRIVATE_KEY`. Не добавляйте ключ вручную: перед созданием `oms1-secret` в разделе 8 его создаёт скрипт `platform/scripts/ensure-oms1-jwt-key.ps1`. Ключ генерируется один раз, повторный запуск скрипта файл не меняет.
+OMS1 подписывает access tokens алгоритмом RS256, поэтому переменная `JWT_SECRET_KEY` больше не используется. Вместо неё в `.env.k8s.oms1` нужен PEM private RSA key в `JWT_PRIVATE_KEY`. Не добавляйте ключ вручную: перед созданием `oms1-secret` в разделе 8 его создаёт скрипт `platform/scripts/ensure-oms1-jwt-key.ps1`. Скрипт записывает `JWT_PRIVATE_KEY` в блок `# OMS1` сразу после `ADMIN_INITIAL_PASSWORD`, поэтому в готовом файле на одну переменную больше, чем в примере выше. Ключ генерируется один раз, повторный запуск скрипта файл не меняет.
 
 Проверить, что файл содержит все обязательные ключи PostgreSQL до создания Kubernetes Secret:
 
@@ -595,20 +595,18 @@ kubectl -n oms get gateway,httproute
 Ожидаемо:
 
 ```text
-NAME   CONTROLLER                                      ACCEPTED   AGE
-eg     gateway.envoyproxy.io/gatewayclass-controller   True       ...
+NAME                                            CLASS   ADDRESS      PROGRAMMED   AGE
+gateway.gateway.networking.k8s.io/oms-gateway   eg      172.18.0.2   True         14s
 
-NAME          CLASS   ADDRESS   PROGRAMMED   AGE
-oms-gateway   eg      ...       True         ...
-
-NAME         HOSTNAMES                  AGE
-kafka-ui     ["kafka.oms.local"]        ...
-mailhog      ["mailhog.oms.local"]      ...
-oms-api      ["api.oms.test"]
-oms-api-anonymous ["api.oms.test"]
-oms-ops      ["ops.oms.test"]              ...
-prometheus   ["prometheus.oms.local"]   ...
-rabbitmq     ["rabbitmq.oms.local"]     ...
+NAME                                                    HOSTNAMES                  AGE
+httproute.gateway.networking.k8s.io/kafka-ui            ["kafka.oms.local"]        14s
+httproute.gateway.networking.k8s.io/mailhog             ["mailhog.oms.local"]      14s
+httproute.gateway.networking.k8s.io/oms-api             ["api.oms.test"]           14s
+httproute.gateway.networking.k8s.io/oms-api-anonymous   ["api.oms.test"]           14s
+httproute.gateway.networking.k8s.io/oms-ops             ["ops.oms.test"]           14s
+httproute.gateway.networking.k8s.io/oms-ops-health      ["ops.oms.test"]           14s
+httproute.gateway.networking.k8s.io/prometheus          ["prometheus.oms.local"]   14s
+httproute.gateway.networking.k8s.io/rabbitmq            ["rabbitmq.oms.local"]     14s
 ```
 
 Маршруты заданы в `platform/k8s/gateway/httproutes.yaml`, CORS для API - в `platform/k8s/gateway/securitypolicy-cors.yaml`.
@@ -625,7 +623,7 @@ rabbitmq     ["rabbitmq.oms.local"]     ...
 
 ```powershell
 curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health
 curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health
 curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health
 curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
@@ -633,33 +631,11 @@ curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
 
 Ожидаемые ответы: каждый вызов печатает `200`.
 
-Тела ответов:
-
-```json
-{"status":"ok","service":"OMS1"}
-```
-
-```json
-{"status":"ok","service":"OMS2"}
-```
-
-```json
-{"status":"ok","service":"OMS3"}
-```
-
-```json
-{"status":"ok","service":"OMS4"}
-```
-
-```json
-{"status":"ok","service":"OMS5"}
-```
-
 Проверить liveness endpoints OMS1-OMS5:
 
 ```powershell
 curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health/live
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/live/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/live
 curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health/live
 curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health/live
 curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/live
@@ -671,7 +647,7 @@ curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/live
 
 ```powershell
 curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health/ready
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/ready/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/ready
 curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health/ready
 curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health/ready
 curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/ready
@@ -679,7 +655,7 @@ curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/read
 
 Ожидаемо: каждый вызов печатает `200`. Ответ `503` означает, что сервис не видит БД или Kafka; у OMS1 дополнительно проверяется JWT signing key, у OMS2 - ключи персональных данных.
 
-Слеш на конце важен только у OMS2 (Django): без него придет `301` на путь со слешем. OMS3-OMS5 отвечают `200` на оба варианта.
+Оба варианта URL работают во всех сервисах без редиректа: `/health` и `/health/`, `/health/live` и `/health/live/`, `/health/ready` и `/health/ready/`. В командах выше используется единый стиль без слэша на конце.
 
 Проверить вспомогательные UI:
 
@@ -733,6 +709,8 @@ Node-RED уже установлен по `platform/docs/NODE_RED_KIND_SETUP.md`
 
 Публичный API доступен по `http://api.oms.test/v1/...`; имена OMS1–OMS5 в публичных URL не используются. Gateway маршрутизирует `/v1/...` по доменным префиксам. Health-проверки в этом разделе остаются операционными и используют `/omsN/health`.
 
+Все маршруты `/v1/...` на `api.oms.test`, кроме `/v1/auth/token`, `/v1/shift-offers` и `/health`, защищены JWT policy Gateway. Запрос без `Authorization: Bearer $token` получает `401` с телом `Jwt is missing` еще до обращения к сервису. Токен получают в блоке OMS1 ниже; переменная `$token` живет в текущей сессии PowerShell.
+
 ### OMS1 auth
 
 Проверить health:
@@ -771,7 +749,7 @@ OMS3 принимает только отчет `shifts`; поля называ�
 
 ```powershell
 $report = @{reportType="shifts";filter=@{startsAtFrom="2026-01-01T00:00:00Z";startsAtTo="2026-01-31T23:59:59Z"}} | ConvertTo-Json -Compress -Depth 5
-curl.exe -s -i -X POST http://api.oms.test/v1/report-tasks -H "Content-Type: application/json" -d $report
+curl.exe -s -i -X POST http://api.oms.test/v1/report-tasks -H "Content-Type: application/json" -H "Authorization: Bearer $token" -d $report
 ```
 
 Ожидаемо: `202 Accepted`, заголовок `Location: /v1/report-tasks/<task_id>` и `retry-after: 5`. Статус задачи проверять через `GET /v1/report-tasks/<task_id>`.
@@ -779,7 +757,7 @@ curl.exe -s -i -X POST http://api.oms.test/v1/report-tasks -H "Content-Type: app
 ### OMS4 notifications
 
 ```powershell
-curl.exe -s -X POST http://api.oms.test/v1/notifications/email -H "Content-Type: application/json" -d '{"to":"user@example.com","subject":"Test","body":"Test message"}'
+curl.exe -s -X POST http://api.oms.test/v1/notifications/email -H "Content-Type: application/json" -H "Authorization: Bearer $token" -d '{"to":"user@example.com","subject":"Test","body":"Test message"}'
 ```
 
 Ожидаемо: `200 OK`. Очередь `oms4.email.send` разбирает `oms4-email-worker`, письмо появляется в MailHog UI `http://mailhog.oms.local` (или `http://localhost:8025` после `kubectl -n oms port-forward service/mailhog 8025:8025`).
@@ -787,10 +765,10 @@ curl.exe -s -X POST http://api.oms.test/v1/notifications/email -H "Content-Type:
 ### OMS5 operations
 
 ```powershell
-curl.exe -s -X POST http://api.oms.test/v1/clients -H "Content-Type: application/json" -d '{"name":"ООО Клиент","external_id":"CLIENT-0001"}'
+curl.exe -s -X POST http://api.oms.test/v1/clients -H "Content-Type: application/json" -H "Authorization: Bearer $token" -d '{"name":"ООО Клиент","external_id":"CLIENT-0001"}'
 ```
 
-Ожидаемо: `201 Created`. OMS5 не требует JWT для создания клиента.
+Ожидаемо: `201 Created`. OMS5 требует пользовательский JWT с ролью `manager`, `supervisor` или `administrator`; Gateway проверяет JWT до маршрутизации.
 
 ## 13. Postman
 
@@ -892,7 +870,7 @@ docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms3-reports-data
 kubectl -n oms exec deployment/oms1-postgres -- psql -U oms1 -d oms1 -t -c "select 1;"
 curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health/ready
 kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -t -c "select 1;"
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/ready/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/ready
 kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -t -c "select 1;"
 curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health/ready
 kubectl -n oms exec deployment/oms4-postgres -- psql -U oms4 -d oms4 -t -c "select 1;"
@@ -903,7 +881,7 @@ curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/read
 
 Ожидаемо: `psql` возвращает `1`, каждый `curl.exe` печатает `200`.
 
-Слеш на конце важен только у OMS2 (Django): без него придет `301` на `/health/ready/`. У OMS1 наоборот: `/health/ready/` со слешем отдаст `307` на `/health/ready`. OMS3-OMS5 отвечают `200` на оба варианта.
+Оба варианта URL отвечают одинаково: `/health/ready` и `/health/ready/` возвращают `200` или `503` без редиректа. То же для `/health` и `/health/live`.
 
 Использовать именно `curl.exe`: в PowerShell `curl` - это алиас `Invoke-WebRequest`, и `-w "%{http_code}"` с ним не работает.
 
@@ -1394,7 +1372,7 @@ ping ops.oms.test
 kubectl -n envoy-gateway-system get pods
 kubectl -n oms get gateway,httproute
 curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health
 curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health
 curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health
 curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
@@ -1937,7 +1915,7 @@ OMS services:
 
 ```powershell
 kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- curl -i http://oms1/health
-kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- curl -i http://oms2/health/
+kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- curl -i http://oms2/health
 kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- curl -i http://oms3/health/ready
 kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- curl -i http://oms4/health/ready
 kubectl -n oms run netshoot --rm -it --image=nicolaka/netshoot --restart=Never -- curl -i http://oms5/health/ready
@@ -2444,12 +2422,12 @@ kubectl -n oms get gateway,httproute
 
 ```powershell
 curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health
 curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health
 curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health
 curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
 curl.exe -s -o NUL -w "oms1 ready %{http_code}`n" http://ops.oms.test/oms1/health/ready
-curl.exe -s -o NUL -w "oms2 ready %{http_code}`n" http://ops.oms.test/oms2/health/ready/
+curl.exe -s -o NUL -w "oms2 ready %{http_code}`n" http://ops.oms.test/oms2/health/ready
 curl.exe -s -o NUL -w "oms3 ready %{http_code}`n" http://ops.oms.test/oms3/health/ready
 curl.exe -s -o NUL -w "oms4 ready %{http_code}`n" http://ops.oms.test/oms4/health/ready
 curl.exe -s -o NUL -w "oms5 ready %{http_code}`n" http://ops.oms.test/oms5/health/ready
@@ -2572,7 +2550,7 @@ kubectl -n oms rollout restart deployment/oms2
 kubectl -n oms rollout status deployment/oms2 --timeout=240s
 ```
 
-После перезапуска проверить `GET http://ops.oms.test/oms2/health/ready/` (адрес заработает после разделов 9 и 10; до этого проверять через `kubectl -n oms port-forward service/oms2 8002:80` и `http://localhost:8002/health/ready/`) и повторно войти в OMS2. Не удалять PVC и не менять `OMS2_POSTGRES_PASSWORD` в рамках этой операции.
+После перезапуска проверить `GET http://ops.oms.test/oms2/health/ready` (адрес заработает после разделов 9 и 10; до этого проверять через `kubectl -n oms port-forward service/oms2 8002:80` и `http://localhost:8002/health/ready`) и повторно войти в OMS2. Не удалять PVC и не менять `OMS2_POSTGRES_PASSWORD` в рамках этой операции.
 
 ---
 

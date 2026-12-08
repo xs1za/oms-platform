@@ -24,8 +24,21 @@ if ($LASTEXITCODE -ne 0 -or $pemLines.Count -eq 0 -or $pemLines[0] -ne "-----BEG
 
 # OMS1 expands literal \n back to PEM newlines, so the key is stored as one line.
 $pemValue = $pemLines -join '\n'
-$updatedLines = @($lines | Where-Object { $_ -notmatch '^JWT_PRIVATE_KEY=' })
-$updatedLines += "JWT_PRIVATE_KEY=$pemValue"
+$keyLine = "JWT_PRIVATE_KEY=$pemValue"
+$updatedLines = [System.Collections.Generic.List[string]]@($lines | Where-Object { $_ -notmatch '^JWT_PRIVATE_KEY=' })
+$adminIndex = -1
+for ($i = 0; $i -lt $updatedLines.Count; $i++) {
+    if ($updatedLines[$i] -match '^ADMIN_INITIAL_PASSWORD=') {
+        $adminIndex = $i
+        break
+    }
+}
+if ($adminIndex -ge 0) {
+    $updatedLines.Insert($adminIndex + 1, $keyLine)
+}
+else {
+    $updatedLines.Add($keyLine)
+}
 
 $timestamp = Get-Date -Format "yyyyMMddHHmmss"
 $backup = "$EnvFile.bak.$timestamp"
