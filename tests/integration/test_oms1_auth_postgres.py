@@ -5,11 +5,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from jose import jwt
 
-
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def generate_private_key_pem() -> str:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode("ascii")
 
 
 def import_oms1_modules(database_url: str):
@@ -24,7 +34,7 @@ def import_oms1_modules(database_url: str):
             "OMS3_SERVICE_SECRET": "oms3-test-secret",
             "OMS4_SERVICE_SECRET": "oms4-test-secret",
             "OMS5_SERVICE_SECRET": "oms5-test-secret",
-            "JWT_SECRET_KEY": "test-jwt-secret",
+            "JWT_PRIVATE_KEY": generate_private_key_pem(),
             "KAFKA_BOOTSTRAP_SERVERS": "127.0.0.1:1",
         }
     )
@@ -87,7 +97,13 @@ class Oms1AuthPostgresTest(unittest.TestCase):
         self.assertTrue(service_token.access_token)
         self.assertEqual(invalid_response.exception.status_code, 401)
 
-        payload = jwt.decode(service_token.access_token, "test-jwt-secret", algorithms=["HS256"])
+        public_key = sys.modules["app.token_keys"].verification_keys()[0].public_key_pem
+        payload = jwt.decode(
+            service_token.access_token,
+            public_key,
+            algorithms=["RS256"],
+            options={"verify_aud": False},
+        )
         self.assertEqual(payload["sub"], "OMS2")
         self.assertEqual(payload["typ"], "service")
 

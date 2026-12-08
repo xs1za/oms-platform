@@ -353,6 +353,19 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /oms2/static
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /static
+      backendRefs:
+        - name: oms2
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
             value: /oms2/admin
       filters:
         - type: URLRewrite

@@ -4,7 +4,7 @@
 
 Документ описывает установку Node-RED в Docker, подключение контейнера к сети kind-кластера `oms-cluster` и настройку узла `amqp-broker` для RabbitMQ из namespace `oms`.
 
-Результат: Node-RED читает наблюдательные очереди `*.node-red` из `platform/docs/Node-RED_flow_RabbitMQ_OMS.json` и не конкурирует с воркерами OMS за рабочие очереди.
+Результат: Node-RED читает наблюдательные очереди `*.node-red` из `platform/k8s/node_red/Node-RED_flow_RabbitMQ_OMS.json` и не конкурирует с воркерами OMS за рабочие очереди.
 
 ## Предусловия
 
@@ -181,7 +181,7 @@ docker exec mynodered ls /data/node_modules/@meowwolf
 ## 6. Импорт flow
 
 1. Menu → Import.
-2. Выбрать `platform/docs/Node-RED_flow_RabbitMQ_OMS.json`.
+2. Выбрать `platform/k8s/node_red/Node-RED_flow_RabbitMQ_OMS.json`.
 3. Import → **Replace**.
 
 Flow содержит собственный конфигурационный узел `RabbitMQ OMS Broker` (тип `amqp-broker`, id `RabbitMQ_OMS_Fresh`), на который ссылаются все узлы `amqp-in` и `amqp-out`. Поэтому сначала импортируется flow, а брокер настраивается уже после импорта, в разделе 7. Отдельно созданный узел `amqp-broker` с другим id узлами flow использоваться не будет.
@@ -250,6 +250,8 @@ kubectl exec -n oms deploy/rabbitmq -- rabbitmqctl -q list_queues name consumers
 
 У retry-очередей `problem-events.retry.*` и `oms4.email.send.retry` consumers равны `0`: сообщения возвращаются в работу по TTL, а не постоянным потребителем.
 
+Если у очередей `*.node-red` consumers равен `2`, в RabbitMQ остались соединения от предыдущего Deploy. Проверка и исправление описаны в разделе 8.3.
+
 ### 8.3. Соединения Node-RED с RabbitMQ
 
 ```powershell
@@ -257,7 +259,18 @@ kubectl exec -n oms deploy/rabbitmq -- rabbitmqctl -q list_queues name consumers
   Select-String 'amqplib').Count
 ```
 
-Ожидаемое значение: `6` — по одному соединению на каждый amqp-узел (4 × `amqp-in` + 2 × `amqp-out`). Плагин не использует общее соединение на broker.
+Ожидаемое значение: `6` — по одному соединению на каждый рабочий amqp-узел (4 × `amqp-in` + 2 × `amqp-out`). Узел `amqp-broker` — configuration node, отдельного соединения он не открывает. Плагин не использует общее соединение на broker.
+
+Если команда возвращает `12`, а у очередей `*.node-red` по два consumer, это не второй экземпляр flow, а старые AMQP-соединения после повторного Deploy: плагин `@meowwolf/node-red-contrib-amqp` не всегда закрывает их при обновлении flow. Перезапустить контейнер и проверить снова:
+
+```powershell
+docker restart mynodered
+kubectl exec -n oms deploy/rabbitmq -- rabbitmqctl -q list_queues name consumers messages
+(kubectl exec -n oms deploy/rabbitmq -- rabbitmqctl -q list_connections client_properties |
+  Select-String 'amqplib').Count
+```
+
+После перезапуска ожидается `6` соединений и по одному consumer на очередях `*.node-red`. Flow и credentials сохраняются в volume `node_red_data`.
 
 Детализация:
 
@@ -300,6 +313,7 @@ UI будет доступен по `http://localhost:15672`.
 | Сообщения не появляются в debug         | Node-RED читает рабочую очередь или включен фильтр debug-панели        | Проверить имена очередей (`*.node-red`) и фильтр `all nodes` / `all`                                |
 | `406 PRECONDITION_FAILED`               | Очередь уже существует с другими аргументами                           | Удалить конфликтующую очередь или привести аргументы к существующим                                 |
 | После пересоздания контейнера нет связи | Потеряно подключение к сети kind                                       | Выполнить `docker network connect kind mynodered`                                                   |
+| `amqplib` соединений `12`, у `*.node-red` по 2 consumer | Повторный Deploy оставил старые AMQP-соединения плагина                | Перезапустить `docker restart mynodered` и повторить проверку раздела 8.3                            |
 | NodePort отличается от `32124`          | Порты назначены автоматически                                          | Выполнить patch с явными `nodePort` из шага 4                                                       |
 
 Лог Node-RED:
@@ -322,9 +336,9 @@ docker logs mynodered --tail 100
 | Virtual Host             | `/`                                                    |
 | RabbitMQ user / password | `oms` / `oms`                                          |
 | Node-RED UI              | `http://localhost:1880`                                |
-| Flow                     | `platform/docs/Node-RED_flow_RabbitMQ_OMS.json`        |
-| Problem events dashboard | `http://localhost:1880/ops/problem-events`             |
-| Dashboard flow           | `platform/docs/Node-RED_dashboard_problem_events.json` |
+| Flow                     | `platform/k8s/node_red/Node-RED_flow_RabbitMQ_OMS.json` |
+
+Панель problem events в эту таблицу не входит: она использует другой flow и устанавливается после Node-RED по `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
 
 ## 11. Короткий чек-лист
 
@@ -334,7 +348,6 @@ docker logs mynodered --tail 100
 docker run -d -p 1880:1880 -v node_red_data:/data --name mynodered nodered/node-red
 docker network connect kind mynodered
 docker exec mynodered npm install --prefix /data @meowwolf/node-red-contrib-amqp@2.4.2
-docker exec mynodered npm install --prefix /data @flowfuse/node-red-dashboard@1.36.0
 docker restart mynodered
 docker inspect oms-cluster-control-plane --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
 kubectl patch svc rabbitmq -n oms --type=merge -p '{"spec":{"type":"NodePort","ports":[{"name":"amqp","port":5672,"targetPort":5672,"nodePort":32124},{"name":"management","port":15672,"targetPort":15672,"nodePort":31252}]}}'
@@ -347,32 +360,15 @@ kubectl exec -n oms deploy/rabbitmq -- rabbitmqctl -q list_queues name consumers
 
 ## 12. Problem events dashboard
 
-Пилот операторской консоли problem events OMS3 и OMS4 на Dashboard 2.0. Консоль работает без RabbitMQ: в её flow нет узлов `amqp-in` и `amqp-broker`, RabbitMQ flow, broker `RabbitMQ_OMS_Fresh` и RabbitMQ credentials для неё не требуются.
+Панель problem events — отдельный flow для Dashboard 2.0. Она не использует RabbitMQ: в её flow нет узлов `amqp-in` и `amqp-broker`, поэтому RabbitMQ flow, broker `RabbitMQ_OMS_Fresh` и RabbitMQ credentials для неё не нужны.
 
-Нужны только Ops Gateway `ops.oms.test`, заголовок `X-Operational-Role: operations` и запущенные problem event workers OMS3/OMS4. Файл `platform/docs/Node-RED_flow_RabbitMQ_OMS.json` остаётся отдельным демо и в предусловия консоли не входит.
+Панели нужны Ops Gateway, заголовок `X-Operational-Role: operations` и запущенные problem event workers OMS3/OMS4. Поэтому её устанавливают после Node-RED (разделы 1-11) и после применения Gateway API.
 
-Перед импортом обязателен модуль Dashboard 2.0 `@flowfuse/node-red-dashboard@1.36.0`. Без него Node-RED показывает `Рабочая область содержит неизвестные типы узлов: ui-base, ui-theme, ui-page, ui-group, ui-control, ui-template, ui-table` и останавливает flow.
-
-Проверить установленные модули:
-
-```powershell
-docker exec mynodered npm ls --prefix /data --depth=0
-```
-
-Ожидаемо в списке: `@flowfuse/node-red-dashboard@1.36.0`.
-
-Если модуля нет:
-
-```powershell
-docker exec mynodered npm install --prefix /data @flowfuse/node-red-dashboard@1.36.0
-docker restart mynodered
-```
-
-После рестарта открыть flow и нажать Deploy. Если flow был импортирован до установки модуля, повторный импорт не обязателен: после загрузки типов узлов достаточно Deploy.
-
-Установка модуля, импорт `platform/docs/Node-RED_dashboard_problem_events.json` с Replace и Deploy, адрес консоли, проверка контракта и troubleshooting описаны отдельно, чтобы не дублировать шаги в двух документах:
+Установка модуля Dashboard 2.0, импорт `platform/k8s/node_red/Node-RED_dashboard_problem_events.json`, адрес консоли, проверка и troubleshooting описаны в:
 
 `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`
+
+Порядок: `NODE_RED_KIND_SETUP.md` (разделы 1-11), затем `NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
 
 ## 13. Полное удаление Node-RED
 

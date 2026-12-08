@@ -20,13 +20,15 @@
 
 ## Предусловия
 
-- Node-RED 5.0.9 в Docker.
-- Установлен модуль Dashboard 2.0 `@flowfuse/node-red-dashboard@1.36.0`.
-- Контейнер Node-RED подключен к сети kind и видит Gateway `oms.local`.
+- Node-RED 5.0.10 в Docker, установлен по `platform/docs/NODE_RED_KIND_SETUP.md`.
+- Для панели нужен модуль Dashboard 2.0 `@flowfuse/node-red-dashboard@1.36.0`; команда установки ниже.
+- Контейнер Node-RED подключен к сети kind и видит NodePort Gateway на IP узла kind, порт `30080`.
 - OMS3 и OMS4 работают с контрактом 3.0.0, problem event workers запущены.
 - Известны базовый URL Gateway и заголовок роли `X-Operational-Role: operations`.
 
-RabbitMQ broker, RabbitMQ credentials и RabbitMQ flow для консоли не нужны. Файл `platform/docs/Node-RED_flow_RabbitMQ_OMS.json` остается отдельным демо и в предусловия консоли не входит.
+RabbitMQ broker, RabbitMQ credentials и RabbitMQ flow для консоли не нужны. Файл `platform/k8s/node_red/Node-RED_flow_RabbitMQ_OMS.json` остается отдельным демо и в предусловия консоли не входит.
+
+Порядок применения: сначала `platform/docs/NODE_RED_KIND_SETUP.md` (разделы 1-11), затем этот документ.
 
 Установка модуля:
 
@@ -40,8 +42,6 @@ docker restart mynodered
 ```powershell
 docker exec mynodered npm ls --prefix /data @flowfuse/node-red-dashboard
 ```
-
-Настройка Node-RED и сети kind описана в `platform/docs/NODE_RED_KIND_SETUP.md`.
 
 ## Импорт flow
 
@@ -458,15 +458,9 @@ Polling заменяет задержку 3 секунды. Узла `ops-delay-
 
 Значения читаются из переменных окружения контейнера. Если переменная не задана, используется значение по умолчанию из function nodes.
 
-`OMS_BASE_URL` должен содержать NodePort Gateway (`30080`), а не порт 80. После перехода на Gateway kind публикует вход через NodePort, и внутри сети `kind` адрес `http://<node-ip>` без порта отвечает `Connection refused`. При пересоздании кластера IP узла меняется, поэтому значение задаётся переменной окружения контейнера:
+`OMS_BASE_URL` должен содержать NodePort Gateway (`30080`), а не порт 80. После перехода на Gateway kind публикует вход через NodePort, и внутри сети `kind` адрес `http://<node-ip>` без порта отвечает `Connection refused`. При пересоздании кластера IP узла меняется.
 
-```powershell
-docker run -d -p 1880:1880 -v node_red_data:/data --name mynodered `
-  -e OMS_BASE_URL=http://172.18.0.2:30080 nodered/node-red
-docker network connect kind mynodered
-```
-
-Для уже созданного контейнера альтернатива - добавить в `/data/settings.js`:
+Контейнер создается по `platform/docs/NODE_RED_KIND_SETUP.md`, раздел 1. Если нужен явный адрес, добавьте `-e OMS_BASE_URL=http://<node-ip>:30080` к команде `docker run` из этого раздела. Для уже созданного контейнера альтернатива - добавить в `/data/settings.js`:
 
 ```js
 env: { OMS_BASE_URL: "http://172.18.0.2:30080" },

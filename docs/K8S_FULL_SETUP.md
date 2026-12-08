@@ -21,6 +21,28 @@
 - `Prometheus`, `kube-state-metrics`, `prometheus-node-exporter` и `metrics-server` - сбор метрик кластера для Freelens/OpenLens и Kubernetes Metrics API.
 - `Envoy Gateway` с Gateway API - единая точка входа вместо `kubectl port-forward`.
 
+### 1.1. Связанные документы
+
+Полное развертывание и эксплуатация инфраструктуры описаны в нескольких документах. Ниже перечислены те, на которые опираются разделы этой инструкции:
+
+- `platform/docs/DOCKER_TUNING.md` - лимиты памяти и логи Docker Desktop перед созданием кластера.
+- `platform/docs/OPENLENS_GUIDE.md` - установка и настройка OpenLens/Freelens для kind-кластера `oms-cluster`.
+- `platform/docs/GATEWAY_API.md` - устройство Gateway API, Envoy Gateway, порядок установки, проверки и удаления.
+- `platform/docs/AUDIT_PIPELINE.md` - audit pipeline: Kafka `oms.audit.v1`, consumer, OpenSearch, ISM, replay и алерты.
+- `platform/docs/OPENSEARCH_RUNBOOK.md` - эксплуатация OpenSearch и OpenSearch Dashboards: доступ, индексы, alias, ISM, диагностика и восстановление.
+- `platform/docs/PROBLEM_EVENT_WORKERS_PRODUCTION_RUNBOOK.md` - production rollout workers повторной обработки problem events OMS3 и OMS4.
+- `platform/docs/PROBLEM_EVENT_JSON_IMPORT.md` - разовый импорт legacy JSON problem events в PostgreSQL и удаление PVC.
+- `platform/docs/NODE_RED_KIND_SETUP.md` - установка Node-RED, RabbitMQ flow и подключение к kind.
+- `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md` - панель problem events в Node-RED Dashboard 2.0.
+- `platform/docs/POSTMAN_OPENAPI_WORKFLOW.md` - сборка OpenAPI bundles и Postman collections.
+- `platform/docs/SWAGGER_UPDATE_GUIDE.md` - публикация OpenAPI в Swagger UI.
+- `platform/docs/API_VERSIONING_AND_REPO_COMMITS.md` - версионирование API и коммиты в несколько репозиториев.
+- `platform/docs/ARCHITECTURAL_DESIGN.md` - архитектурное описание сервисов и потоков.
+- `platform/docs/OMS2_DATABASE_ERD.md` и `platform/docs/OMS5_DATABASE_ERD.md` - схемы данных OMS2 и OMS5.
+- `platform/docs/CI_CHECKS.md` - CI-проверки контрактов, bundles и тестов сервисов.
+
+Порядок применения этих документов при развертывании указан в соответствующих разделах ниже.
+
 ## 2. Предварительные требования
 
 Должны быть установлены и доступны в PowerShell:
@@ -96,7 +118,6 @@ New-Item -ItemType Directory -Path ".runtime\oms3-reports-data" -Force
 ```powershell
 @'
 # OMS1
-JWT_SECRET_KEY=change-me-in-cluster
 POSTGRES_PASSWORD=change-me-oms1-postgres-password
 ADMIN_INITIAL_PASSWORD=change-me-admin-password
 
@@ -122,6 +143,8 @@ OMS5_INTERNAL_SERVICE_SECRET=change-me-oms5-internal-service-secret
 '@ | Set-Content -Encoding utf8 -Path "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 ```
 
+OMS1 подписывает access tokens алгоритмом RS256, поэтому переменная `JWT_SECRET_KEY` больше не используется. Вместо неё в `.env.k8s.oms1` нужен PEM private RSA key в `JWT_PRIVATE_KEY`. Не добавляйте ключ вручную: перед созданием `oms1-secret` в разделе 8 его создаёт скрипт `platform/scripts/ensure-oms1-jwt-key.ps1`. Ключ генерируется один раз, повторный запуск скрипта файл не меняет.
+
 Проверить, что файл содержит все обязательные ключи PostgreSQL до создания Kubernetes Secret:
 
 ```powershell
@@ -145,7 +168,7 @@ $hmacBytes = New-Object byte[] 32; $rng.GetBytes($hmacBytes)
 
 Вывод записать в `.env.k8s.oms1` вместо placeholder-значений. Ключи генерируются один раз: повторная генерация сделает уже сохранённые персональные данные нечитаемыми.
 
-Если папки `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data` или `.runtime\oms5-postgres-data` уже содержат данные и их нужно сохранить, значения `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD`, `OMS5_POSTGRES_PASSWORD`, `JWT_SECRET_KEY`, `ADMIN_INITIAL_PASSWORD` и `OMS2_SERVICE_SECRET`-`OMS5_SERVICE_SECRET` должны быть теми же, что использовались при первичной инициализации. Пароли `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` должны совпадать с паролями пользователей PostgreSQL `oms1`, `oms2`, `oms3`, `oms4` и `oms5` соответственно; иначе соответствующий сервис не сможет подключиться к сохраненной базе данных.
+Если папки `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data` или `.runtime\oms5-postgres-data` уже содержат данные и их нужно сохранить, значения `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD`, `OMS5_POSTGRES_PASSWORD`, `ADMIN_INITIAL_PASSWORD` и `OMS2_SERVICE_SECRET`-`OMS5_SERVICE_SECRET` должны быть теми же, что использовались при первичной инициализации. Пароли `POSTGRES_PASSWORD`, `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` должны совпадать с паролями пользователей PostgreSQL `oms1`, `oms2`, `oms3`, `oms4` и `oms5` соответственно; иначе соответствующий сервис не сможет подключиться к сохраненной базе данных.
 
 Если старый кластер уже есть и его нужно пересоздать, сначала убедитесь, что `OMS4_POSTGRES_PASSWORD` совпадает с паролем пользователя `oms4` в сохраненной базе. Для нового кластера используйте значение из файла без публикации его в командах и документации.
 
@@ -361,6 +384,8 @@ kubectl -n oms wait --for=condition=complete job/opensearch-dashboards-init --ti
 kubectl -n oms rollout status deployment/audit-consumer --timeout=180s
 ```
 
+Архитектура audit pipeline, параметры топика `oms.audit.v1`, схема события, replay и алерты описаны в `platform/docs/AUDIT_PIPELINE.md`. Повседневная работа с OpenSearch и Dashboards, проверка индексов и alias, ISM-политика хранения 30 дней и диагностика consumer - в `platform/docs/OPENSEARCH_RUNBOOK.md`.
+
 Развернуть микросервисы:
 
 ```powershell
@@ -380,6 +405,7 @@ $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
 $oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
+.\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
   --from-literal=SECRET_KEY="$oms2SecretKey" `
@@ -414,7 +440,7 @@ kubectl apply -f OMS4/k8s/configmap.yaml -f OMS4/k8s/postgres.yaml -f OMS4/k8s/d
 kubectl apply -f OMS5/k8s/
 ```
 
-`oms3-secret` содержит `OMS5_INTERNAL_SERVICE_SECRET`, `oms5-secret` — `OMS2_SERVICE_SECRET` и `OMS5_INTERNAL_SERVICE_SECRET`. Без этих ключей внутренние маршруты OMS3 → OMS5 и OMS2 → OMS5 возвращают `401`, а Kind E2E падает на чтении Secret.
+`oms3-secret` содержит `OMS5_INTERNAL_SERVICE_SECRET`, `oms5-secret` — `OMS2_SERVICE_SECRET` и `OMS5_INTERNAL_SERVICE_SECRET`. Без этих ключей внутренние маршруты OMS3 → OMS5 и OMS2 → OMS5 возвращают `401`, а Kind E2E падает на чтении Secret. Для существующего кластера `OMS5_INTERNAL_SERVICE_SECRET` добавляется по разделу 24.5.
 
 Смена начальных паролей, service secrets, `OMS2_SECRET_KEY` и паролей PostgreSQL, а также сохранение и восстановление secrets описаны в разделе 24. При первом развертывании менять ничего не нужно: значения из `.env.k8s.oms1` уже применены.
 
@@ -466,6 +492,8 @@ oms5-postgres              1/1   Running
 platform/docs/PROBLEM_EVENT_WORKERS_PRODUCTION_RUNBOOK.md
 ```
 
+Разовый импорт старого JSON-хранилища problem events и удаление PVC `oms3-problem-events-pvc` / `oms4-problem-events-pvc` описаны в `platform/docs/PROBLEM_EVENT_JSON_IMPORT.md`.
+
 Проверить services:
 
 ```powershell
@@ -502,45 +530,19 @@ http://ops.oms.test/oms2/admin/
 
 Важно: на этом шаге адрес еще не работает. Он открывается после раздела 9 (записи в hosts) и раздела 10 (применение Gateway API). Проверка Django admin входит в раздел 11.
 
-### 8.2. Запустить Node-RED
+### 8.2. Установить Node-RED
 
-Node-RED работает вне kind отдельным Docker-контейнером. Контейнер подключается к Docker-сети `kind`, чтобы видеть NodePort RabbitMQ на узле кластера.
+Node-RED работает вне kind отдельным Docker-контейнером. Установка контейнера, подключение к Docker-сети `kind`, определение IP узла и NodePort RabbitMQ, установка модуля AMQP, импорт RabbitMQ flow, настройка узла `RabbitMQ OMS Broker` и проверка описаны в отдельном документе:
 
-Создать контейнер. Volume `node_red_data` хранит flows, credentials и установленные модули, поэтому пересоздание контейнера без удаления volume сохраняет настройки:
+`platform/docs/NODE_RED_KIND_SETUP.md` (разделы 1-11).
 
-```powershell
-docker run -d -p 1880:1880 -v node_red_data:/data --name mynodered nodered/node-red
-```
+Выполнить его до перехода к разделу 9. На этом шаге Gateway ещё не установлен, поэтому панель problem events не импортируется.
 
-Подключить контейнер к Docker-сети `kind`:
+Панель problem events устанавливается после разделов 10-11, когда Gateway `ops.oms.test` уже работает:
 
-```powershell
-docker network connect kind mynodered
-```
+`platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`
 
-Если контейнер уже подключен, Docker вернет `Error response ... already exists in network kind` — это не ошибка.
-
-Проверить:
-
-```powershell
-docker ps --filter "name=mynodered"
-docker inspect mynodered --format='{{json .NetworkSettings.Networks}}'
-```
-
-Ожидаемо: контейнер в состоянии `Up`, в JSON сетей есть ключ `kind` с адресом вида `172.18.0.2`. Если есть только `bridge`, команда `docker network connect kind mynodered` не выполнилась: повторить её отдельной строкой. UI доступен по `http://localhost:1880`.
-
-Получить данные для настройки RabbitMQ-узла:
-
-```powershell
-docker inspect oms-cluster-control-plane --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
-kubectl -n oms get svc rabbitmq
-```
-
-Ожидаемо: IP узла kind и сервис `rabbitmq` типа `NodePort` с портами `5672:32124/TCP,15672:31252/TCP`.
-
-Дальнейшая настройка - установка модуля AMQP, импорт flow, настройка узла `RabbitMQ OMS Broker` (`Host` = IP узла, `Port` = `32124`, `Virtual Host` = `/`, `oms` / `oms`), модуль Dashboard - описана в `platform/docs/NODE_RED_KIND_SETUP.md`.
-
-Панель problem events обращается к `api.oms.test`, поэтому импорт dashboard-flow имеет смысл после раздела 10.
+Порядок строгий: сначала `NODE_RED_KIND_SETUP.md`, затем `NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
 
 Инфраструктура и сервисы развернуты. Дальше — hosts (9), Gateway API (10) и проверка доступа (11). Точка завершения развертывания нового кластера — раздел 11.1.
 
@@ -617,50 +619,21 @@ rabbitmq     ["rabbitmq.oms.local"]     ...
 
 Теперь отдельные терминалы с `kubectl port-forward` не нужны.
 
-Проверить health endpoints:
+Операционные health-проверки доступны на `ops.oms.test` под префиксом `/omsN`. Публичный `api.oms.test/health` обслуживает только OMS1, поэтому для проверки всех сервисов он не подходит.
+
+Проверить health endpoints OMS1-OMS5:
 
 ```powershell
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://prometheus.oms.local/-/ready
-curl.exe -i http://kafka.oms.local
-curl.exe http://rabbitmq.oms.local
-curl.exe http://mailhog.oms.local
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
 ```
 
-Проверить liveness endpoints:
+Ожидаемые ответы: каждый вызов печатает `200`.
 
-```powershell
-curl.exe http://api.oms.test/health/live
-curl.exe http://api.oms.test/health/live/
-curl.exe http://api.oms.test/health/live
-curl.exe http://api.oms.test/health/live/
-curl.exe http://api.oms.test/health/live
-curl.exe http://api.oms.test/health/live/
-curl.exe http://api.oms.test/health/live
-curl.exe http://api.oms.test/health/live/
-```
-
-Проверить readiness endpoints с проверкой зависимостей:
-
-```powershell
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-```
-
-Ожидаемые ответы:
+Тела ответов:
 
 ```json
 {"status":"ok","service":"OMS1"}
@@ -682,6 +655,41 @@ curl.exe http://api.oms.test/health/ready/
 {"status":"ok","service":"OMS5"}
 ```
 
+Проверить liveness endpoints OMS1-OMS5:
+
+```powershell
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health/live
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/live/
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health/live
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health/live
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/live
+```
+
+Ожидаемо: каждый вызов печатает `200`.
+
+Проверить readiness endpoints с проверкой зависимостей OMS1-OMS5:
+
+```powershell
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health/ready
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/ready/
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health/ready
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health/ready
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/ready
+```
+
+Ожидаемо: каждый вызов печатает `200`. Ответ `503` означает, что сервис не видит БД или Kafka; у OMS1 дополнительно проверяется JWT signing key, у OMS2 - ключи персональных данных.
+
+Слеш на конце важен только у OMS2 (Django): без него придет `301` на путь со слешем. OMS3-OMS5 отвечают `200` на оба варианта.
+
+Проверить вспомогательные UI:
+
+```powershell
+curl.exe http://prometheus.oms.local/-/ready
+curl.exe -i http://kafka.oms.local
+curl.exe http://rabbitmq.oms.local
+curl.exe http://mailhog.oms.local
+```
+
 Проверить Django admin OMS2:
 
 ```powershell
@@ -689,6 +697,14 @@ curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: ops.oms.test" http://127.0.0.1/
 ```
 
 Ожидаемо: `302` (редирект на страницу входа `/oms2/admin/login/`). Если получен `000`, Gateway еще не применен: проверить `kubectl -n oms get gateway,httproute` и `kubectl -n envoy-gateway-system get svc`.
+
+Проверить статику Django admin. Без маршрута `/oms2/static` страница входа открывается без CSS и JS:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: ops.oms.test" http://127.0.0.1/oms2/static/admin/css/base.css
+```
+
+Ожидаемо: `200`.
 
 ### 11.1. Кластер создан
 
@@ -704,6 +720,14 @@ kubectl -n oms exec deploy/oms3 -- python -c "from app.settings import settings;
 Ожидаемо: OMS5 печатает два числа больше `0`, OMS3 - одно число больше `0`. Если получен `0`, пересоздать `oms3-secret` и `oms5-secret` по разделу 8 и перезапустить `deployment/oms3` и `deployment/oms5`.
 
 Смена паролей и secrets в эту точку не входит: она описана в разделе 24.
+
+### 11.2. Установить панель problem events
+
+Node-RED уже установлен по `platform/docs/NODE_RED_KIND_SETUP.md`, Gateway работает. Панель problem events устанавливается отдельным flow по документу:
+
+`platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`
+
+Документ описывает модуль Dashboard 2.0, импорт `platform/k8s/node_red/Node-RED_dashboard_problem_events.json`, адрес `http://localhost:1880/ops/problem-events`, проверку и troubleshooting. Панель не входит в обязательную точку завершения кластера из раздела 11.1; её можно установить позже. Порядок остаётся тем же: сначала `NODE_RED_KIND_SETUP.md`, затем `NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
 
 ## 12. Основные API через Gateway
 
@@ -784,7 +808,7 @@ api_base_url = http://api.oms.test
 ops_base_url = http://ops.oms.test
 ```
 
-Публичные запросы находятся в public collection, операторские — в ops collection. Коллекции собираются из service-owned `api/openapi.yaml` генератором `platform/scripts/generate_openapi_bundles.py`.
+Публичные запросы находятся в public collection, операторские — в ops collection. Коллекции собираются из service-owned `api/openapi.yaml` генератором `platform/scripts/generate_openapi_bundles.py`. Полный workflow, состав bundles и правила изменения контрактов: `platform/docs/POSTMAN_OPENAPI_WORKFLOW.md`. Версионирование API и коммиты в несколько репозиториев: `platform/docs/API_VERSIONING_AND_REPO_COMMITS.md`. Проверки контрактов и bundles в CI: `platform/docs/CI_CHECKS.md`.
 
 ## 14. Постоянные данные OMS1, OMS2, OMS3, OMS4 и OMS5 Postgres
 
@@ -866,15 +890,15 @@ docker exec oms-cluster-control-plane ls -la /mnt/oms-data/oms3-reports-data
 
 ```powershell
 kubectl -n oms exec deployment/oms1-postgres -- psql -U oms1 -d oms1 -t -c "select 1;"
-curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://api.oms.test/health/ready
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health/ready
 kubectl -n oms exec deployment/oms2-postgres -- psql -U oms2 -d oms2 -t -c "select 1;"
-curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://api.oms.test/health/ready/
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/ready/
 kubectl -n oms exec deployment/oms3-postgres -- psql -U oms3 -d oms3 -t -c "select 1;"
-curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://api.oms.test/health/ready/
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health/ready
 kubectl -n oms exec deployment/oms4-postgres -- psql -U oms4 -d oms4 -t -c "select 1;"
-curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://api.oms.test/health/ready
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health/ready
 kubectl -n oms exec deployment/oms5-postgres -- psql -U oms5 -d oms5 -t -c "select 1;"
-curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://api.oms.test/health/ready
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health/ready
 ```
 
 Ожидаемо: `psql` возвращает `1`, каждый `curl.exe` печатает `200`.
@@ -1052,6 +1076,7 @@ docker ps -a --filter "name=oms-cluster-control-plane"
 ```powershell
 cd D:\ProjectsDocker\extrawork
 kubectl config use-context kind-oms-cluster
+# Остановить OMS-сервисы и Postgres перед удалением кластера
 kubectl -n oms scale deployment/oms1 --replicas=0
 kubectl -n oms scale deployment/oms1-postgres --replicas=0
 kubectl -n oms scale deployment/oms2 --replicas=0
@@ -1093,7 +1118,7 @@ wsl -l -v
 kind get clusters
 ```
 
-Важно: перед удалением кластера сохраните `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` в `.env.k8s.oms1` по инструкции выше. Не удаляйте `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data`, `.runtime\oms5-postgres-data` и `.runtime\oms3-reports-data`, если нужно сохранить базы данных и файлы отчетов OMS1, OMS2, OMS3, OMS4 и OMS5.
+Важно: перед удалением кластера сохраните `oms1-secret`, `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` в `.env.k8s.oms1` скриптом `platform/scripts/save-k8s-secrets.ps1` (раздел 24.4). Не удаляйте `.runtime\oms1-postgres-data`, `.runtime\oms2-postgres-data`, `.runtime\oms3-postgres-data`, `.runtime\oms4-postgres-data`, `.runtime\oms5-postgres-data` и `.runtime\oms3-reports-data`, если нужно сохранить базы данных и файлы отчетов OMS1, OMS2, OMS3, OMS4 и OMS5.
 
 ## 16. Запуск после перезагрузки компьютера или Docker Desktop
 
@@ -1324,6 +1349,7 @@ $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
 $oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
+.\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
   --from-literal=SECRET_KEY="$oms2SecretKey" `
@@ -1367,12 +1393,14 @@ ping api.oms.test
 ping ops.oms.test
 kubectl -n envoy-gateway-system get pods
 kubectl -n oms get gateway,httproute
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
 ```
+
+Ожидаемо: каждый вызов печатает `200`.
 
 ### 16.7. Запустить Node-RED
 
@@ -1381,10 +1409,10 @@ Node-RED работает вне kind как отдельный Docker container
 ```powershell
 docker start mynodered
 docker ps --filter "name=mynodered"
-curl.exe -s -o NUL -w "%{http_code}`n" http://localhost:1880/ops/problem-events
+curl.exe -s -o NUL -w "%{http_code}`n" http://localhost:1880
 ```
 
-Если контейнера нет (после чистого развертывания или удаления), создать его по разделу 8.3.
+Если контейнера нет (после чистого развертывания или удаления), создать его по разделу 8.2.
 
 Ожидаемо: container в состоянии `Up ... (healthy)`, HTTP `200`.
 
@@ -1396,6 +1424,8 @@ docker start mynodered
 ```
 
 `docker network connect` для уже подключенного контейнера возвращает ошибку `already exists`; это нормально.
+
+Проверка панели problem events выполняется после её установки по `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
 
 ## 17. Управление Kubernetes, kind, Kafka, Gateway и pod
 
@@ -1570,6 +1600,8 @@ password: oms
 ```
 
 ### 17.4.3. Prometheus и метрики для Freelens
+
+Установка OpenLens/Freelens, подключение к kubeconfig и настройка источника Prometheus описаны в `platform/docs/OPENLENS_GUIDE.md`.
 
 Применить Prometheus manifest:
 
@@ -2103,6 +2135,24 @@ kubectl -n envoy-gateway-system get pods
 
 Логи самого Envoy-прокси смотреть по pod из последней команды: `kubectl -n envoy-gateway-system logs <pod> --tail=100`.
 
+### Проверить audit pipeline и OpenSearch
+
+```powershell
+kubectl -n oms get pods -l app=audit-consumer
+kubectl -n oms logs deployment/audit-consumer --tail=100
+kubectl -n oms rollout status statefulset/opensearch --timeout=300s
+kubectl -n oms port-forward svc/opensearch 9200:9200
+```
+
+После port-forward проверить здоровье кластера и индексы:
+
+```powershell
+curl.exe -s "http://localhost:9200/_cluster/health?pretty"
+curl.exe -s "http://localhost:9200/_cat/indices/oms-audit-*?v&s=index"
+```
+
+Порядок проверки индексов, alias, ISM-политики, Dashboards, replay и восстановления описан в `platform/docs/OPENSEARCH_RUNBOOK.md`. Архитектура consumer, схема события и алерты - в `platform/docs/AUDIT_PIPELINE.md`.
+
 ## 21. Частые проблемы и решения
 
 ### ImagePullBackOff для OMS1-OMS5
@@ -2140,6 +2190,27 @@ docker exec oms-cluster-control-plane crictl pull docker.io/apache/kafka:3.7.0
 kubectl apply -f OMS2/k8s/deployment.yaml
 kubectl -n oms rollout restart deployment oms2
 ```
+
+### OMS1 не становится Ready, `/health/ready` возвращает 503
+
+Причина: в `oms1-secret` нет валидного `JWT_PRIVATE_KEY`, либо значение не является PEM RSA key. В теле ответа `/health/ready` это видно как `"jwt_config": {"status": "failed", "error": "TokenKeyError"}`. Переменная `JWT_SECRET_KEY` из старых инструкций не используется.
+
+Проверить ключ внутри pod:
+
+```powershell
+kubectl -n oms exec deployment/oms1 -- python -c "from app.token_keys import active_signing_key; print(active_signing_key().kid)"
+```
+
+Если команда завершается с `TokenKeyError`, добавить ключ и пересоздать `oms1-secret`:
+
+```powershell
+.\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
+kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n oms rollout restart deployment/oms1
+kubectl -n oms rollout status deployment/oms1 --timeout=240s
+```
+
+Скрипт не меняет файл, если `JWT_PRIVATE_KEY` уже настроен. Повторная генерация ключа делает недействительными ранее выданные access tokens, но не затрагивает данные в PostgreSQL.
 
 ### Gateway не переходит в Programmed
 
@@ -2205,14 +2276,11 @@ http://api.oms.test/health/
 
 ### 22.1. Удалить Node-RED
 
-Node-RED работает вне kind, поэтому `kind delete cluster` его не удаляет. Полная инструкция: `platform/docs/NODE_RED_KIND_SETUP.md`, раздел 13.
+Node-RED работает вне kind, поэтому `kind delete cluster` его не удаляет. Контейнер `mynodered` и volume `node_red_data` удаляются по инструкции:
 
-```powershell
-docker rm -f mynodered 2>$null
-docker volume rm node_red_data 2>$null
-```
+`platform/docs/NODE_RED_KIND_SETUP.md`, раздел 13.
 
-Volume `node_red_data` хранит flows, credentials и установленные модули. Удаление необратимо. После очистки Node-RED создается заново по `platform/docs/NODE_RED_KIND_SETUP.md`, разделы 1-2.
+Удаление volume необратимо: вместе с ним пропадают flows, credentials и установленные модули. После очистки Node-RED создается заново по `platform/docs/NODE_RED_KIND_SETUP.md`, разделы 1-2.
 
 ### 22.2. Удалить namespace и кластер
 
@@ -2236,10 +2304,13 @@ kind delete cluster --name oms-cluster
 
 Связанные разделы:
 
-- Node-RED создается отдельно от кластера: `platform/docs/NODE_RED_KIND_SETUP.md`, разделы 1-2. Dashboard problem events: `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md`.
+- Node-RED: сначала установка и настройка по `platform/docs/NODE_RED_KIND_SETUP.md` (разделы 1-11), затем панель problem events по `platform/docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md` после применения Gateway.
 - Gateway API устанавливается шагами ниже; подробная инструкция: `platform/docs/GATEWAY_API.md`, раздел «Порядок».
+- Audit pipeline и OpenSearch разворачиваются вместе с инфраструктурой; архитектура и replay: `platform/docs/AUDIT_PIPELINE.md`, эксплуатация и диагностика: `platform/docs/OPENSEARCH_RUNBOOK.md`.
+- OpenLens/Freelens для просмотра кластера и графиков Prometheus: `platform/docs/OPENLENS_GUIDE.md`.
+- Postman collections и OpenAPI bundles пересобираются по `platform/docs/POSTMAN_OPENAPI_WORKFLOW.md`.
 
-Swagger UI не входит в быстрый сценарий. После проверки API его нужно запустить отдельно по `platform/docs/SWAGGER_UPDATE_GUIDE.md`; страница откроется на `http://localhost:8088/`.
+Swagger UI не входит в быстрый сценарий. После проверки API его нужно запустить отдельно по `platform/docs/SWAGGER_UPDATE_GUIDE.md`; две страницы откроются на адресах `http://localhost:8088/` и `http://localhost:8089/`
 
 Если образы уже собраны:
 
@@ -2321,6 +2392,7 @@ $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
 $oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
+.\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
   --from-literal=SECRET_KEY="$oms2SecretKey" `
@@ -2371,22 +2443,16 @@ kubectl -n oms get gateway,httproute
 Проверка:
 
 ```powershell
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health
-curl.exe http://api.oms.test/health/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
-curl.exe http://api.oms.test/health/ready
-curl.exe http://api.oms.test/health/ready/
+curl.exe -s -o NUL -w "oms1 %{http_code}`n" http://ops.oms.test/oms1/health
+curl.exe -s -o NUL -w "oms2 %{http_code}`n" http://ops.oms.test/oms2/health/
+curl.exe -s -o NUL -w "oms3 %{http_code}`n" http://ops.oms.test/oms3/health
+curl.exe -s -o NUL -w "oms4 %{http_code}`n" http://ops.oms.test/oms4/health
+curl.exe -s -o NUL -w "oms5 %{http_code}`n" http://ops.oms.test/oms5/health
+curl.exe -s -o NUL -w "oms1 ready %{http_code}`n" http://ops.oms.test/oms1/health/ready
+curl.exe -s -o NUL -w "oms2 ready %{http_code}`n" http://ops.oms.test/oms2/health/ready/
+curl.exe -s -o NUL -w "oms3 ready %{http_code}`n" http://ops.oms.test/oms3/health/ready
+curl.exe -s -o NUL -w "oms4 ready %{http_code}`n" http://ops.oms.test/oms4/health/ready
+curl.exe -s -o NUL -w "oms5 ready %{http_code}`n" http://ops.oms.test/oms5/health/ready
 curl.exe http://prometheus.oms.local/-/ready
 curl.exe -i http://kafka.oms.local
 ```
@@ -2506,7 +2572,7 @@ kubectl -n oms rollout restart deployment/oms2
 kubectl -n oms rollout status deployment/oms2 --timeout=240s
 ```
 
-После перезапуска проверить `GET http://api.oms.test/health/ready` (адрес заработает после разделов 9 и 10; до этого проверять через `kubectl -n oms port-forward service/oms2 8002:80` и `http://localhost:8002/health/ready`) и повторно войти в OMS2. Не удалять PVC и не менять `OMS2_POSTGRES_PASSWORD` в рамках этой операции.
+После перезапуска проверить `GET http://ops.oms.test/oms2/health/ready/` (адрес заработает после разделов 9 и 10; до этого проверять через `kubectl -n oms port-forward service/oms2 8002:80` и `http://localhost:8002/health/ready/`) и повторно войти в OMS2. Не удалять PVC и не менять `OMS2_POSTGRES_PASSWORD` в рамках этой операции.
 
 ---
 
@@ -2624,6 +2690,7 @@ kubectl -n oms rollout restart deployment/oms5
 Затем пересоздать Kubernetes Secret и перезапустить `OMS1`, чтобы runtime env соответствовал локальному файлу:
 
 ```powershell
+.\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms rollout restart deployment/oms1
 kubectl -n oms rollout status deployment/oms1 --timeout=240s
@@ -2638,45 +2705,10 @@ Management-команды не выводят plaintext password/secret в logs;
 Перед удалением сервисов или kind-кластера при сохранении данных сохранить текущие значения `oms1-secret`, `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` в локальный файл `.env.k8s.oms1`:
 
 ```powershell
-$secret = kubectl -n oms get secret oms1-secret -o json | ConvertFrom-Json
-$oms2Secret = kubectl -n oms get secret oms2-secret -o json | ConvertFrom-Json
-$oms3Secret = kubectl -n oms get secret oms3-secret -o json | ConvertFrom-Json
-$oms4Secret = kubectl -n oms get secret oms4-secret -o json | ConvertFrom-Json
-$oms5Secret = kubectl -n oms get secret oms5-secret -o json | ConvertFrom-Json
-
-function Get-SecretValue($secretObject, $key, $secretName) {
-  if (-not $secretObject.data.$key) { throw "В $secretName отсутствует $key; файл .env.k8s.oms1 не изменен" }
-  return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($secretObject.data.$key))
-}
-
-$lines = @(
-  "# OMS1"
-  "JWT_SECRET_KEY=$(Get-SecretValue $secret JWT_SECRET_KEY 'oms1-secret')"
-  "POSTGRES_PASSWORD=$(Get-SecretValue $secret POSTGRES_PASSWORD 'oms1-secret')"
-  "ADMIN_INITIAL_PASSWORD=$(Get-SecretValue $secret ADMIN_INITIAL_PASSWORD 'oms1-secret')"
-  ""
-  "# OMS2"
-  "OMS2_SECRET_KEY=$(Get-SecretValue $oms2Secret SECRET_KEY 'oms2-secret')"
-  "OMS2_POSTGRES_PASSWORD=$(Get-SecretValue $oms2Secret POSTGRES_PASSWORD 'oms2-secret')"
-  "OMS2_SERVICE_SECRET=$(Get-SecretValue $secret OMS2_SERVICE_SECRET 'oms1-secret')"
-  "PERSON_DATA_ENCRYPTION_KEY=$(Get-SecretValue $oms2Secret PERSON_DATA_ENCRYPTION_KEY 'oms2-secret')"
-  "PERSON_IDENTIFIER_HMAC_KEY=$(Get-SecretValue $oms2Secret PERSON_IDENTIFIER_HMAC_KEY 'oms2-secret')"
-  ""
-  "# OMS3"
-  "OMS3_POSTGRES_PASSWORD=$(Get-SecretValue $oms3Secret POSTGRES_PASSWORD 'oms3-secret')"
-  "OMS3_SERVICE_SECRET=$(Get-SecretValue $secret OMS3_SERVICE_SECRET 'oms1-secret')"
-  "OMS5_INTERNAL_SERVICE_SECRET=$(Get-SecretValue $oms3Secret OMS5_INTERNAL_SERVICE_SECRET 'oms3-secret')"
-  ""
-  "# OMS4"
-  "OMS4_POSTGRES_PASSWORD=$(Get-SecretValue $oms4Secret POSTGRES_PASSWORD 'oms4-secret')"
-  "OMS4_SERVICE_SECRET=$(Get-SecretValue $secret OMS4_SERVICE_SECRET 'oms1-secret')"
-  ""
-  "# OMS5"
-  "OMS5_POSTGRES_PASSWORD=$(Get-SecretValue $oms5Secret POSTGRES_PASSWORD 'oms5-secret')"
-  "OMS5_SERVICE_SECRET=$(Get-SecretValue $secret OMS5_SERVICE_SECRET 'oms1-secret')"
-)
-$lines | Set-Content -Encoding utf8 -Path "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
+.\platform\scripts\save-k8s-secrets.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 ```
+
+Скрипт читает перечисленные Secret, обновляет известные ключи в существующем `.env.k8s.oms1`, сохраняет остальные строки файла и создает резервную копию `.env.k8s.oms1.bak.<timestamp>`. Устаревшую строку `JWT_SECRET_KEY` скрипт удаляет из файла; резервная копия сохраняет прежнее содержимое. Чтобы убрать ключ и из текущего `oms1-secret`, после сохранения пересоздайте Secret по разделу 8. Значения в консоль не выводятся. Если какой-то ключ отсутствует в Secret, скрипт сохраняет доступные ключи и завершается с кодом `1`, перечисляя отсутствующие имена.
 
 После пересоздания кластера восстановить secret из этого файла:
 
@@ -2697,6 +2729,7 @@ $oms5PostgresPassword = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 $oms5ServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_SERVICE_SECRET=' }) -replace '^OMS5_SERVICE_SECRET=', ''
 $oms5InternalServiceSecret = (Get-Content "D:\ProjectsDocker\extrawork\.env.k8s.oms1" | Where-Object { $_ -match '^OMS5_INTERNAL_SERVICE_SECRET=' }) -replace '^OMS5_INTERNAL_SERVICE_SECRET=', ''
 $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
+.\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n oms create secret generic oms2-secret `
   --from-literal=SECRET_KEY="$oms2SecretKey" `
@@ -2728,6 +2761,41 @@ kubectl -n oms create secret generic oms5-secret `
 
 `oms2-secret`, `oms3-secret`, `oms4-secret` и `oms5-secret` должны быть восстановлены до запуска соответствующих `postgres.yaml` и `deployment.yaml`. Значения `OMS2_POSTGRES_PASSWORD`, `OMS3_POSTGRES_PASSWORD`, `OMS4_POSTGRES_PASSWORD` и `OMS5_POSTGRES_PASSWORD` в `.env.k8s.oms1` должны совпадать с паролями пользователей в сохраненных базах.
 
+Если `oms1-secret` был создан до перехода OMS1 на RS256 и не содержит `JWT_PRIVATE_KEY`, `save-k8s-secrets.ps1` сохранит остальные ключи, завершится с кодом `1` и перечислит отсутствующий ключ. Добавьте ключ скриптом `platform/scripts/ensure-oms1-jwt-key.ps1`, пересоздайте `oms1-secret` по разделу 8 и повторно запустите сохранение secrets. После этого `JWT_PRIVATE_KEY` хранится в `.env.k8s.oms1` вместе с остальными значениями.
+
+### 24.5. Добавить или сменить OMS5_INTERNAL_SERVICE_SECRET
+
+`OMS5_INTERNAL_SERVICE_SECRET` защищает внутренние вызовы OMS3 → OMS5. Значение должно совпадать в `oms3-secret` и `oms5-secret`. Для нового кластера ключ создается в разделе 8. Для существующего кластера используйте скрипт:
+
+```powershell
+.\platform\scripts\ensure-oms5-internal-secret.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
+```
+
+Скрипт берет значение из `.env.k8s.oms1`. Если ключа нет, значение пустое или содержит placeholder, скрипт генерирует 32 случайных байта, обновляет `.env.k8s.oms1` и создает backup файла. Затем скрипт записывает одно и то же значение в `oms3-secret` и `oms5-secret`, перезапускает `deployment/oms3` и `deployment/oms5` и проверяет, что настройка видна в обоих pod.
+
+Проверить план без изменений:
+
+```powershell
+.\platform\scripts\ensure-oms5-internal-secret.ps1 -DryRun
+```
+
+Сменить значение принудительно:
+
+```powershell
+.\platform\scripts\ensure-oms5-internal-secret.ps1 -Rotate
+```
+
+При смене значения OMS3 и OMS5 перезапускаются. На время rollout возможен короткий `401` на внутренних вызовах OMS3 → OMS5: старый pod OMS3 еще использует прежний токен, а новый pod OMS5 уже ожидает новый. В dev-кластере с одной репликой это окно равно времени рестарта.
+
+Проверка после выполнения:
+
+```powershell
+kubectl -n oms exec deploy/oms5 -- python -c "from app.settings import settings; print(len(settings.oms5_internal_service_secret or ''))"
+kubectl -n oms exec deploy/oms3 -- python -c "from app.settings import settings; print(len(settings.oms5_internal_service_secret or ''))"
+```
+
+Оба значения должны быть больше `0`. После этого повторно запустите `platform/scripts/save-k8s-secrets.ps1`, чтобы сохранить полный набор ключей.
+
 ## 25. Сброс dev-контура перед QA-прогоном
 
 Перед приёмкой данных операторов и исполнителей схемы OMS1, OMS2 и OMS5 пересоздаются скриптом `platform/docs/qa/reset_dev_data.py`. Скрипт работает только с Kind-кластером (`kind` или `oms-cluster` в контексте) и namespace `oms`, требует `ALLOW_DEV_RESET=yes` и подтверждение `RESET`, не удаляет secrets, PVC, deployments и не трогает базы OMS3 и OMS4.
@@ -2737,4 +2805,4 @@ $env:ALLOW_DEV_RESET="yes"
 python platform/docs/qa/reset_dev_data.py
 ```
 
-Порядок импорта QA-данных после сброса описан в `docs/qa/OMS5-INT-0003_QA_shifts_import.md`.
+Порядок импорта QA-данных после сброса описан в `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md`. Проверка public/ops API на kind-стенде и полный API-сценарий: `platform/docs/qa/API-PUBLIC-OPS-KIND_QA.md` и `platform/docs/qa/OMS-API-FULL-FLOW_QA.md`.
