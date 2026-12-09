@@ -68,9 +68,11 @@ Workflow клонирует platform в `platform/`, а OMS1–OMS5 в сосе�
 
 ```powershell
 python platform/scripts/validate_api_registry.py
-python platform/scripts/generate_openapi_bundles.py
+python platform/scripts/generate_openapi_bundles.py --local
 git -C platform diff --exit-code -- contracts
 ```
+
+Workflow собирает bundles в локальном режиме, потому что закоммиченные артефакты используют `http://api.oms.test` и `http://ops.oms.test`. Production servers включаются только вручную флагом `--production` и не проверяются ночью.
 
 Падение означает, что закоммиченные public/ops bundles или Postman-коллекции расходятся со спецификациями сервисов.
 
