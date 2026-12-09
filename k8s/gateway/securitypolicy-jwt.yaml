@@ -22,3 +22,25 @@ spec:
             header: x-oms-subject
           - claim: uid
             header: x-oms-user-id
+  # CORS живёт в этой же политике, потому что Envoy Gateway разрешает
+  # только одну SecurityPolicy на один targetRef. CORS-only политика
+  # для oms-api конфликтует с JWT и не применяется.
+  cors:
+    allowOrigins:
+      - "http://localhost:8088"
+      - "http://127.0.0.1:8088"
+      - "http://ops.oms.test:8088"
+    allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+      - OPTIONS
+    allowHeaders:
+      - Authorization
+      - Content-Type
+      - Idempotency-Key
+      - X-Service-Token
+      - Accept
+    allowCredentials: true

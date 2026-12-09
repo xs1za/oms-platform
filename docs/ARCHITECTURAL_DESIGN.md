@@ -76,7 +76,7 @@ platform/docs/
 - `openapi_oms_ops.json` — ops bundle, собранный из фрагментов.
 - `postman_oms_public_collection.json` — public Postman collection.
 - `postman_oms_ops_collection.json` — ops Postman collection.
-- `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` — переходный baseline, в сборке public/ops не участвуют.
+- `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` — переходный baseline, в сборке public/ops не участвуют. В `postman_oms_microservices_collection.json` остаётся внутренний запрос `OMS1 service token` (AUTH-05).
 
 ### `platform/scripts/`
 
@@ -108,13 +108,15 @@ Public API публикуется через Gateway на `api.oms.test`, ops AP
 | public | `/v1/people`, `/v1/work-periods` | `/api/v1/people`, `/api/v1/work-periods` | OMS2 |
 | public | `/v1/report-tasks` | `/api/v1/report-tasks` | OMS3 |
 | public | `/v1/notifications/email` | `/notifications/email` | OMS4 |
-| public | `/v1/performers`, `/v1/shifts`, `/v1/shift-offers`, `/v1/clients`, `/v1/timesheets` | `/performers`, `/shifts`, `/public/shift-offers`, `/clients`, `/timesheets` | OMS5 |
+| public | `/v1/shifts`, `/v1/shift-offers`, `/v1/clients`, `/v1/timesheets` | `/shifts`, `/public/shift-offers`, `/clients`, `/timesheets` | OMS5 |
 | ops | `/v1/users`, `/v1/role-assignments`, `/v1/operator-employment-periods`, `/v1/external-memberships` | `/admin/users`, `/admin/role-assignments`, `/admin/operator-employment-periods`, `/admin/external-memberships` | OMS1 |
 | ops | `/v1/reports/problem-events` | `/admin/problem-events` | OMS3 |
 | ops | `/v1/notifications/problem-events` | `/admin/problem-events` | OMS4 |
 | ops | `/v1/operations` | `/operations` | OMS5 |
 
 Таблица показывает exposure plane и группы маршрутов; точный список маршрутов и rewrite-правил находится в `platform/k8s/gateway/httproutes.yaml`.
+
+Семейство `performers` переведено в `plane: internal` по `INFRA-SEC-0002`: публичного маршрута `GET /v1/performers/{performerId}` нет, Gateway возвращает `404`. Проекция читается только внутри кластера через OMS5 `/internal/performers/*` по `http://oms5.oms.svc.cluster.local`.
 
 Gateway переписывает публичный prefix во внутренний backend prefix. Вложенные пути наследуют major и plane своего семейства. Health endpoints остаются вне публичного контракта: `GET api.oms.test/health*` обслуживает OMS1, `GET ops.oms.test/omsN/health*` — соответствующий сервис.
 

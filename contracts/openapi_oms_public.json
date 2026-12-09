@@ -7,7 +7,7 @@
   },
   "servers": [
     {
-      "url": "https://api.oms.it-spectr.com"
+      "url": "http://api.oms.test"
     }
   ],
   "paths": {
@@ -2185,120 +2185,6 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
-      }
-    },
-    "/v1/performers/{performerId}": {
-      "get": {
-        "operationId": "oms5GetPerformer",
-        "summary": "OMS5 get performer projection by performer_id",
-        "description": "Публичное чтение операционной проекции исполнителя OMS5. Требует одновременно пользовательский Bearer JWT OMS1 и service token OMS2 в заголовке X-Service-Token. Возвращает полную проекцию исполнителя, включая email и телефон. Merged-профиль возвращается с заполненным merged_into_performer_id.",
-        "security": [
-          {
-            "bearerAuth": [],
-            "serviceTokenAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "performerId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "UUID проекции исполнителя OMS5"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Проекция исполнителя",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Performer"
-                },
-                "example": {
-                  "id": "63c55740-a965-40c6-b699-a65ef887bcf1",
-                  "person_id": "1042",
-                  "display_name": "Анна Сергеевна Иванова",
-                  "email": "anna@example.test",
-                  "phone": "+375291234567",
-                  "status": "active",
-                  "source_version": 3,
-                  "synced_at": "2026-10-21T18:05:00Z",
-                  "engagement_type": "self_employed",
-                  "engagement_type_validation_status": "verified",
-                  "funnel_stage": "PERFORMER_READY_NON_FOOD",
-                  "medical_book_status": "non_food",
-                  "completed_shifts_count": 3,
-                  "first_booked_at": "2026-10-20T08:00:00Z",
-                  "first_shift_completed_at": "2026-10-21T18:00:00Z",
-                  "fifth_shift_completed_at": null,
-                  "merged_into_performer_id": null
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Нет или неверный service token (service_token_required)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "detail": {
-                    "code": "service_token_required",
-                    "message": "A valid service token is required"
-                  }
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Невалидный UUID в performerId (invalid_uuid_format)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "detail": {
-                    "code": "invalid_uuid_format",
-                    "message": "performer_id must be a UUID string"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Исполнитель с валидным UUID не найден (performer_not_found)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "detail": {
-                    "code": "performer_not_found",
-                    "message": "Performer not found"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "tags": [
-          "performers"
-        ],
-        "x-oms-owner": "OMS5",
-        "x-oms-api-family": "performers",
-        "x-oms-plane": "public",
-        "x-auth-mode": "user_jwt_and_service_token"
       }
     },
     "/v1/shifts": {
@@ -7191,11 +7077,6 @@
       "name": "people",
       "description": "OMS2 API family",
       "x-oms-owner": "OMS2"
-    },
-    {
-      "name": "performers",
-      "description": "OMS5 API family",
-      "x-oms-owner": "OMS5"
     },
     {
       "name": "reporting",

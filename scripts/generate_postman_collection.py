@@ -69,6 +69,7 @@ def empty_collection(openapi: dict[str, Any]) -> dict[str, Any]:
             {"key": "oms5_base_url", "value": GATEWAY_BASE_URL},
             {"key": "access_token", "value": ""},
             {"key": "service_token", "value": ""},
+            {"key": "oms2_service_jwt", "value": ""},
             {"key": "oms2_service_secret", "value": ""},
             {"key": "oms5_internal_service_secret", "value": ""},
         ],
@@ -394,6 +395,7 @@ def create_item_from_operation(openapi: dict[str, Any], method: str, path: str, 
         "request": request,
         "response": response_examples_from_openapi(openapi, operation),
     }
+    bind_service_token_secret(item, operation)
     normalize_health_response_examples(item, service_name)
     return item
 
@@ -850,6 +852,26 @@ def ensure_raw_json_body(request: dict[str, Any], schema: dict[str, Any] | None,
     raw_options["schema"] = schema
 
 
+def bind_service_token_secret(item: dict[str, Any], operation: dict[str, Any]) -> None:
+    """Use the Postman variable instead of the OpenAPI placeholder secret."""
+    if operation.get("operationId") != "oms1ServiceToken":
+        return
+    request = item.get("request")
+    if not isinstance(request, dict):
+        return
+    body = request.get("body")
+    if not isinstance(body, dict) or not isinstance(body.get("raw"), str):
+        return
+    try:
+        payload = json.loads(body["raw"])
+    except json.JSONDecodeError:
+        return
+    if not isinstance(payload, dict) or "client_secret" not in payload:
+        return
+    payload["client_secret"] = "{{service_token}}"
+    body["raw"] = json.dumps(payload, ensure_ascii=False, indent=2)
+
+
 def update_item_from_openapi(
     item: dict[str, Any],
     openapi: dict[str, Any],
@@ -876,6 +898,7 @@ def update_item_from_openapi(
     if not path.startswith("/health"):
         item["name"] = display_name_for_operation(method, path, operation)
     ensure_raw_json_body(request, schema, example)
+    bind_service_token_secret(item, operation)
     raw_url = request_url_raw(request)
     base_url_match = re.match(r"^(\{\{[^}]+\}\})", raw_url)
     if base_url_match:
@@ -931,6 +954,7 @@ def generate_collection(
     collection = copy.deepcopy(overlay)
     ensure_collection_variable(collection, "access_token")
     ensure_collection_variable(collection, "service_token")
+    ensure_collection_variable(collection, "oms2_service_jwt")
     ensure_collection_variable(collection, "oms2_service_secret")
     ensure_collection_variable(collection, "oms5_internal_service_secret")
     ensure_gateway_base_url(collection)

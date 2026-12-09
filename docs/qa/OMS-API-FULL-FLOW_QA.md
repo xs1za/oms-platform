@@ -21,14 +21,14 @@
 | OMS2 Employee Service | 16 | 0 | 0 | 3 |
 | OMS3 Report Service | 4 | 6 | 0 | 3 |
 | OMS4 Notification Service | 1 | 6 | 0 | 3 |
-| OMS5 Operations Service | 11 | 1 | 5 | 6 |
-| **Всего** | **33** | **20** | **7** | **18** |
+| OMS5 Operations Service | 10 | 1 | 5 | 6 |
+| **Всего** | **32** | **20** | **7** | **18** |
 
-Актуальные Postman-коллекции содержат 53 запроса: 33 public и 20 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 78 QA ID, но не 78 запросов Postman.
+Актуальные Postman-коллекции содержат 52 запроса: 32 public и 20 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 77 QA ID, но не 77 запросов Postman.
 
 Внутренние вызовы: AUTH-05, AUTH-06, OPS-09, OPS-17, OPS-20, OPS-21, OPS-22. Их нет в public/ops-коллекциях; вызывайте их через port-forward. Health probes также не входят в коллекции.
 
-Старая postman_oms_microservices_collection.json содержит 66 запросов и остаётся переходным baseline. Не используйте её для текущего ручного прогона: пути и exposure plane расходятся с актуальными public/ops контрактами.
+Старая `platform/contracts/postman_oms_microservices_collection.json` содержит 66 запросов и остаётся переходным baseline. Не используйте её для текущего ручного прогона: пути и exposure plane расходятся с актуальными public/ops контрактами. Исключение — AUTH-05: запрос `OMS1 service token` есть только в этой коллекции. Импортируйте её отдельно под именем `OMS microservices (legacy)` и выполняйте AUTH-05 из неё либо прямым вызовом по port-forward.
 
 ## 2. Артефакты
 
@@ -37,8 +37,9 @@
 | `platform/docs/qa/OMS-API-FULL-FLOW_QA.md` | этот сценарий |
 | `platform/contracts/openapi_oms_public.json` | текущий public OpenAPI-контракт |
 | `platform/contracts/openapi_oms_ops.json` | текущий ops OpenAPI-контракт |
-| `platform/contracts/postman_oms_public_collection.json` | public Postman-коллекция, 33 запроса |
+| `platform/contracts/postman_oms_public_collection.json` | public Postman-коллекция, 32 запроса |
 | `platform/contracts/postman_oms_ops_collection.json` | ops Postman-коллекция, 20 запросов |
+| `platform/contracts/postman_oms_microservices_collection.json` | legacy-коллекция; единственный источник запроса `OMS1 service token` для AUTH-05 |
 | `platform/scripts/generate_openapi_bundles.py` | сборка public/ops OpenAPI и Postman-коллекций |
 | `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md` | сброс dev-контура и импорт операторов, исполнителей, клиентов и смен |
 | `platform/docs/qa/OMS-ADMIN-0001-0003_INFRA-OPS-0005_QA_problem_events_end_to_end.md` | углублённая проверка problem events, retry, DLQ, audit |
@@ -122,7 +123,7 @@ $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((ku
 
 Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 8, создает `oms5-secret` с ключом `OMS2_SERVICE_SECRET`. На стенде, развернутом по этой инструкции, отдельная настройка не нужна.
 
-Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /internal/performers/sync`, `GET /internal/performers/by-person/{personId}` и `GET /v1/performers/{performerId}` возвращают `401 service_token_required` даже с правильным секретом.
+Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /internal/performers/sync` и `GET /internal/performers/by-person/{personId}` возвращают `401 service_token_required` даже с правильным секретом.
 
 Проверка:
 
@@ -159,7 +160,7 @@ curl.exe -s -o NUL -w "%{http_code}\n" -H "X-Service-Token: $oms2ServiceSecret" 
 
 Ожидается ненулевая длина и `200` (person `1` существует после импорта из `OMS5-INT-0003`). Если `person 1` отсутствует, возьмите любой `person_id` из OMS2.
 
-Без этого шага три запроса `OPS-09`, `OPS-22`, `OPS-23` не проходят положительный сценарий.
+Без этого шага два запроса `OPS-09` и `OPS-22` не проходят положительный сценарий.
 
 ### 4.4. Internal token OMS3 → OMS5
 
@@ -323,10 +324,10 @@ kubectl -n oms exec deploy/oms5-postgres -- psql -U oms5 -d oms5 -c "select funn
 ### 6.3. Заголовки и идемпотентность
 
 - Защищённые public и ops запросы используют Bearer JWT из `access_token`. `AUTH-04`, `OPS-11` и `OPS-13..16` не требуют Bearer.
-- `oms5GetPerformer` требует и Bearer JWT, и `X-Service-Token`. `service_token` должен содержать сырой `OMS2_SERVICE_SECRET`.
+- `oms5GetPerformer` удалён из public API по `INFRA-SEC-0002`. Публичного маршрута `GET /v1/performers/{performerId}` нет: Gateway возвращает `404`. `service_token` в коллекциях остаётся сырым `OMS2_SERVICE_SECRET` для внутренних вызовов.
 - OMS5 `/internal/performers/sync` и `/internal/performers/by-person` требуют сырой `OMS2_SERVICE_SECRET`. `/internal/shifts` и `/internal/shifts/auto-close-unfilled` требуют `OMS5_INTERNAL_SERVICE_SECRET`.
 - Ops problem events используют Bearer оператора. Не отправляйте `X-Operational-Role`: это локальный режим, не текущий контракт.
-- `Idempotency-Key` в формате UUID обязателен только для `EMP-07`, `EMP-08`, `EMP-11`, `EMP-13` и `EMP-14`. Сгенерированные коллекции не добавляют его автоматически: добавьте header вручную. Для новой операции используйте новый UUID; тот же UUID оставляйте для проверки повторов. Остальные изменяющие OMS2-запросы заголовок не требуют. `RPT-04` принимает необязательный `Idempotency-Key`.
+- `Idempotency-Key` в формате UUID обязателен только для `EMP-07`, `EMP-08`, `EMP-11`, `EMP-13` и `EMP-14`. Сгенерированные коллекции добавляют его автоматически со значением `{{$guid}}`: Postman подставляет новый UUID при каждом Send. Для проверки повтора замените значение на фиксированный UUID. Остальные изменяющие OMS2-запросы заголовок не требуют. `RPT-04` принимает необязательный `Idempotency-Key`; генератор его не добавляет.
 - `traceparent` для problem events необязателен. Формат: `00-<32 hex>-<16 hex>-01`.
 
 После изменения роли, периода найма, membership или performer link выпустите токен заново для изменённого пользователя. Старый токен проверяйте через `AUTH-06` в OMS1.
@@ -598,7 +599,7 @@ oms1UserToken
 
 #### AUTH-05. Сервисный токен
 
-Прямой вызов OMS1 использует port-forward `8001`, открытый в разделе 7.1.
+Прямой вызов OMS1 использует port-forward `8001`, открытый в разделе 7.1. Запрос `OMS1 service token` есть только в `platform/contracts/postman_oms_microservices_collection.json`: в public/ops bundles внутренний endpoint `/auth/service-token` не попадает.
 
 ```text
 POST http://127.0.0.1:8001/auth/service-token (direct, port-forward)
@@ -610,7 +611,7 @@ POST http://127.0.0.1:8001/auth/service-token (direct, port-forward)
 {"client_id":"OMS2","client_secret":"{{service_token}}"}
 ```
 
-Ожидается `200` с service JWT. Скопируйте `access_token` вручную в `oms2_service_jwt`; `service_token` оставьте сырым `OMS2_SERVICE_SECRET`.
+Ожидается `200` с service JWT. Скрипт запроса сохраняет JWT в `oms2_service_jwt`; `service_token` оставьте сырым `OMS2_SERVICE_SECRET`.
 
 Негативные проверки:
 
@@ -1656,9 +1657,9 @@ oms5DeclineShiftOffer
 
 ### S8. OMS5: табели, internal API, авто-закрытие, сводка, внешняя статистика
 
-Запросы: `AUTH-12`, `OPS-17..23`, а также повторный `OPS-10` для завершения FSM.
+Запросы: `AUTH-12`, `OPS-17..22`, а также повторный `OPS-10` для завершения FSM.
 
-Порядок внутри S8: `OPS-18` → `OPS-10` (`A40`…`A90`) → `OPS-20` → `OPS-17` → `OPS-19` → `OPS-21` → `AUTH-12` → `OPS-22` и `OPS-23`.
+Порядок внутри S8: `OPS-18` → `OPS-10` (`A40`…`A90`) → `OPS-20` → `OPS-17` → `OPS-19` → `OPS-21` → `AUTH-12` → `OPS-22`.
 
 #### OPS-18. Табель
 
@@ -1818,31 +1819,23 @@ oms1RevokeExternalMembership
 
 После отзыва AUTH-06 в OMS1 возвращает 401 token_revoked. Запросите OPS-21 со старым токеном и запишите статус: OMS5 проверяет JWT локально и может принять его до истечения срока.
 
-#### OPS-22 и OPS-23. Чтение проекции
+#### OPS-22. Чтение проекции
 
-**OPS-22**
 ```text
 GET http://127.0.0.1:8005/internal/performers/by-person/{personId} (direct, port-forward)
 ```
 
-**OPS-23**
-```text
-oms5GetPerformer
-```
-
-`OPS-22` вызывается напрямую с `X-Service-Token`; `OPS-23` идёт через public Gateway и требует и Bearer JWT, и `X-Service-Token`.
+`OPS-22` вызывается напрямую с `X-Service-Token`.
 
 После исправления из 4.3:
 
 - `OPS-22` с `personId` и `X-Service-Token` → `200`, проекция.
-- `OPS-23` с `performerId` (UUID), Bearer и `X-Service-Token` → `200`, проекция.
 - `OPS-22` с `personId="abc"` → `422 validation_error`.
 - `OPS-22` с неизвестным person → `404 performer_not_found`.
-- `OPS-23` с `performerId="abc"` → `422 invalid_uuid_format`.
-- `OPS-23` с неизвестным UUID → `404 performer_not_found`.
-- `OPS-23` без Bearer → `401 invalid_token`.
 - Без `X-Service-Token` → `401 service_token_required`.
 - С JWT из `/auth/service-token` вместо сырого секрета → `401 service_token_required`. JWT здесь не принимается.
+
+Публичный маршрут `GET /v1/performers/{performerId}` удалён по `INFRA-SEC-0002`. Проверка через Gateway: `GET http://api.oms.test/v1/performers/{performerId}` с JWT и `X-Service-Token` → `404`.
 
 ### S9. OMS3: отчёты
 
@@ -2335,7 +2328,7 @@ Public-маршруты вызываются через `api_base_url`, ops-ма
 | AUTH-02 | Ops | `GET /oms1/health/live` | `200` | — |
 | AUTH-03 | Ops | `GET /oms1/health/ready` | `200` | `503`, если недоступны БД, Kafka или JWT signing key |
 | AUTH-04 | Public | `oms1UserToken` — `POST /v1/auth/token` | `200`, JWT | `401 invalid_token`; `422` пустые поля; вход по телефону без verified login method |
-| AUTH-05 | Direct | `POST /auth/service-token` | `200`, service JWT | `401 invalid_token`; `422` пустой `client_secret` |
+| AUTH-05 | Direct | `POST /auth/service-token` из `platform/contracts/postman_oms_microservices_collection.json` | `200`, service JWT | `401 invalid_token`; `422` пустой `client_secret` |
 | AUTH-06 | Direct | `GET /auth/verify` | `200`, user или service claims | `401 invalid_token`; `401 token_revoked` |
 | AUTH-07 | Ops | `oms1CreateRoleAssignment` — `POST /v1/users/{userId}/role-assignments` | `201`, `status=active` | `401`; `403` не admin; `404` user; `409 role_assignment_already_active`; `409 role_context_not_active`; `422 invalid_role_context` |
 | AUTH-08 | Ops | `oms1RevokeRoleAssignment` — `POST /v1/role-assignments/{assignmentId}/revoke` | `200`, `status=revoked` | `401`; `403`; `404`; `409 last_administrator`; `422`; повтор возвращает `200` |
@@ -2428,7 +2421,6 @@ Public-маршруты вызываются через `api_base_url`, ops-ма
 | OPS-20 | Direct | `GET /internal/shifts` | `200`, смены за период | `401 internal_service_token_required`; `422 invalid_period`; `422 period_too_large`; `422` без параметра |
 | OPS-21 | Direct | `GET /external/assignment-stats` | `200`, counts | `401`; `403 external_user_scope_required` |
 | OPS-22 | Direct | `GET /internal/performers/by-person/{personId}` | `200`, проекция | `401 service_token_required`; `404 performer_not_found`; `422 validation_error` |
-| OPS-23 | Public | `oms5GetPerformer` — `GET /v1/performers/{performerId}` | `200`, проекция | `401 invalid_token`; `401 service_token_required`; `404`; `422 invalid_uuid_format` |
 
 ## 10. Проверки в PostgreSQL и Kafka
 
@@ -2548,7 +2540,7 @@ kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-consumer-groups.sh
 
 Прогон считается выполненным, если:
 
-1. Выполнен положительный сценарий для 53 public/ops запросов, семи прямых внутренних endpoint-ов и всех health QA ID.
+1. Выполнен положительный сценарий для 52 public/ops запросов, семи прямых внутренних endpoint-ов и всех health QA ID.
 2. Для каждого public/ops запроса и внутреннего endpoint-а выполнены положительный сценарий и предусмотренные ветви; для health выполнены базовые и изолированные readiness-проверки.
 3. Неожиданных `5xx` нет. Плановые `503` при остановке зависимостей зафиксированы и восстановлены.
 4. Side effects подтверждены в PostgreSQL и Kafka для:

@@ -399,6 +399,50 @@ def query_string(document: Any, parameters: Any) -> str:
     return "&".join(parts)
 
 
+def header_parameters(document: Any, parameters: Any) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    for parameter in parameters or []:
+        resolved = resolve_top_ref(document, parameter)
+        if not isinstance(resolved, dict):
+            continue
+        if resolved.get("in") != "header" or not resolved.get("required"):
+            continue
+        name = resolved.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        value = "{{$guid}}" if name == "Idempotency-Key" else parameter_value(document, resolved)
+        result.append({"key": name, "value": value})
+    return result
+
+
+def token_capture_event(variable: str) -> dict[str, Any]:
+    return {
+        "listen": "test",
+        "script": {
+            "type": "text/javascript",
+            "exec": [
+                "if (pm.response.code === 200) {",
+                "  const body = pm.response.json();",
+                "  if (body.access_token) {",
+                f'    pm.collectionVariables.set("{variable}", body.access_token);',
+                "    if (pm.environment.name) {",
+                f'      pm.environment.set("{variable}", body.access_token);',
+                "    }",
+                "  }",
+                "}",
+            ],
+        },
+    }
+
+
+# oms1ServiceToken намеренно отсутствует: public/ops collection использует
+# service_token как сырой OMS2_SERVICE_SECRET для X-Service-Token, а OMS1
+# выдаёт service JWT, который OMS5 в этом заголовке не принимает.
+SCRIPT_EVENTS_BY_OPERATION: dict[str, list[dict[str, Any]]] = {
+    "oms1UserToken": [token_capture_event("access_token")],
+}
+
+
 def saved_responses(
     document: Any,
     operation: dict[str, Any],
@@ -447,6 +491,7 @@ def postman_collection(bundle: dict[str, Any], plane: str) -> dict[str, Any]:
             if method.lower() not in METHODS:
                 continue
             family = operation.get("x-oms-api-family", "other")
+            parameters = [*path_parameters, *(operation.get("parameters") or [])]
             headers = [{"key": "Accept", "value": "application/json"}]
             security = operation.get("security") or [{}]
             requirements = security[0] if security and isinstance(security[0], dict) else {}
@@ -456,7 +501,12 @@ def postman_collection(bundle: dict[str, Any], plane: str) -> dict[str, Any]:
                 headers.append({"key": "X-Service-Token", "value": "{{service_token}}"})
             if "internalServiceTokenAuth" in requirements:
                 headers.append({"key": "X-Service-Token", "value": "{{internal_service_token}}"})
-            parameters = [*path_parameters, *(operation.get("parameters") or [])]
+            known_headers = {header["key"].lower() for header in headers}
+            for header in header_parameters(bundle, parameters):
+                if header["key"].lower() in known_headers:
+                    continue
+                headers.append(header)
+                known_headers.add(header["key"].lower())
             query = query_string(bundle, parameters)
             url = base + postman_path + (f"?{query}" if query else "")
             request: dict[str, Any] = {
@@ -472,16 +522,39 @@ def postman_collection(bundle: dict[str, Any], plane: str) -> dict[str, Any]:
                 "name": f"{operation.get('operationId', path)}",
                 "request": request,
             }
+            events = SCRIPT_EVENTS_BY_OPERATION.get(str(operation.get("operationId", "")))
+            if events:
+                item["event"] = copy.deepcopy(events)
             responses = saved_responses(bundle, operation, request)
             if responses:
                 item["response"] = responses
             folders.setdefault(family, []).append(item)
     variables = [
-        {"key": "api_base_url", "value": "http://api.oms.test"},
-        {"key": "ops_base_url", "value": "http://ops.oms.test"},
-        {"key": "access_token", "value": ""},
-        {"key": "service_token", "value": ""},
-        {"key": "internal_service_token", "value": ""},
+        {
+            "key": "api_base_url",
+            "value": "http://api.oms.test",
+            "description": "Base URL публичного API через gateway.",
+        },
+        {
+            "key": "ops_base_url",
+            "value": "http://ops.oms.test",
+            "description": "Base URL ops API через gateway.",
+        },
+        {
+            "key": "access_token",
+            "value": "",
+            "description": "Пользовательский JWT OMS1. Заполняется запросом oms1UserToken.",
+        },
+        {
+            "key": "service_token",
+            "value": "",
+            "description": "Сырой OMS2_SERVICE_SECRET для заголовка X-Service-Token. Это не JWT из /v1/auth/service-token.",
+        },
+        {
+            "key": "internal_service_token",
+            "value": "",
+            "description": "Сырой OMS5_INTERNAL_SERVICE_SECRET для внутренних вызовов.",
+        },
     ]
     known_variables = {variable["key"] for variable in variables}
     for parameter_name in path_variables:

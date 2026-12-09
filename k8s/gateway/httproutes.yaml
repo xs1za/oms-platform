@@ -66,19 +66,6 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /v1/performers
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /performers
-      backendRefs:
-        - name: oms5
-          port: 80
-    - matches:
-        - path:
-            type: PathPrefix
             value: /v1/shifts
       filters:
         - type: URLRewrite

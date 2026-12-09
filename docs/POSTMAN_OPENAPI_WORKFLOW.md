@@ -10,16 +10,23 @@
 - `platform/contracts/postman_oms_ops_collection.json` — ops collection.
 - `platform/scripts/generate_openapi_bundles.py` — сборка bundles и collections из фрагментов.
 
-Команды выполняются из корня workspace:
+Команды выполняются из корня workspace
+
+с ключом  `--local` серверы будут`http://api.oms.test` и `http://ops.oms.test`:
+
+```powershell
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
+```
+
+без ключа  `--local` серверы будут `ttps://api.oms.it-spectr.com` и  `https://ops.oms.it-spectr.com`:
 
 ```powershell
 .\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
 `--local` заменяет production servers в OpenAPI на `http://api.oms.test` и `http://ops.oms.test`. Переменные `api_base_url` и `ops_base_url` в Postman collections уже указывают на эти адреса.
 
-Старые файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются переходным baseline до завершения миграции. В сборке public/ops bundles они не участвуют.
+Старые файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются переходным baseline до завершения миграции. В сборке public/ops bundles они не участвуют. Запрос `OMS1 service token` (AUTH-05) есть только в `platform/contracts/postman_oms_microservices_collection.json`, потому что `/auth/service-token` — внутренний endpoint.
 
 ## Главный принцип
 
@@ -54,7 +61,8 @@ Source of truth распределён: команда владеет `api/opena
 - папки по `x-oms-api-family`, например `auth`, `people`, `scheduling`;
 - имя запроса из `operationId`, например `oms1UserToken`;
 - method, URL, `Accept: application/json` и summary операции в поле `description`;
-- security-заголовки из OpenAPI: `bearerAuth` → `Authorization: Bearer {{access_token}}`, `serviceTokenAuth` → `X-Service-Token: {{service_token}}`;
+- security-заголовки из OpenAPI: `bearerAuth` → `Authorization: Bearer {{access_token}}`, `serviceTokenAuth` → `X-Service-Token: {{service_token}}` (сырой `OMS2_SERVICE_SECRET`, не JWT);
+- обязательные header-параметры из OpenAPI; для `Idempotency-Key` генератор ставит значение `{{$guid}}`, Postman подставляет новый UUID при каждом запросе;
 - body в режиме raw JSON из `requestBody.content.application/json`: сначала `example`, затем первый именованный `examples`, затем пример, собранный по схеме;
 - path variables в формате `{{param}}` и одноимённые collection variables с пустым значением;
 - обязательные query-параметры со значениями из `example`, `default` или схемы;
@@ -62,7 +70,7 @@ Source of truth распределён: команда владеет `api/opena
 
 Тело запроса и примеры ответов берутся из service-owned `api/openapi.yaml`. Если пример в спецификации неточный, исправляйте его там, а не в generated collection: следующая пересборка заменит файл целиком. Для схем без примеров генератор собирает правдоподобные значения, а рекурсивные схемы обрывает, чтобы не зациклиться.
 
-Test scripts, pre-request scripts и mock responses не переносятся: в OpenAPI для них нет источника. Если нужны сценарии с scripts и mock responses, храните их отдельно, а не правьте generated collection. Переменная `internal_service_token` нужна для прямых внутренних вызовов в QA-сценариях; внутренние endpoints в public/ops bundles не попадают.
+Test scripts, pre-request scripts и mock responses не переносятся: в OpenAPI для них нет источника. Если нужны сценарии с scripts и mock responses, храните их отдельно, а не правьте generated collection. Исключение — `oms1UserToken`: генератор добавляет script, который сохраняет `access_token` в collection variable и в активное Postman environment. `oms1ServiceToken` в public/ops bundles не попадает: `/v1/auth/service-token` — внутренний endpoint, он есть только в `platform/contracts/postman_oms_microservices_collection.json` (запрос `OMS1 service token`). Его script сохраняет service JWT в `oms2_service_jwt`; это значение не подходит для `X-Service-Token` в OMS5. Другие scripts остаются ручными и пропадут при пересборке. Переменная `internal_service_token` нужна для прямых внутренних вызовов в QA-сценариях; внутренние endpoints в public/ops bundles не попадают.
 
 ## Порядок внесения изменений
 
@@ -110,8 +118,8 @@ Public и ops разделены по exposure plane. Public bundle попада
 
 - `api_base_url` — `http://api.oms.test`;
 - `ops_base_url` — `http://ops.oms.test`;
-- `access_token` — пустой, заполняется JWT;
-- `service_token` — пустой, равен `OMS2_SERVICE_SECRET`;
+- `access_token` — пустой, заполняется JWT после выполнения `oms1UserToken`;
+- `service_token` — пустой, заполняется сырым `OMS2_SERVICE_SECRET` для заголовка `X-Service-Token`; значение задаётся вручную, это не JWT;
 - `internal_service_token` — пустой, равен `OMS5_INTERNAL_SERVICE_SECRET`.
 
 Для production или staging задайте `api_base_url` и `ops_base_url` в Postman environment, не меняя collection.

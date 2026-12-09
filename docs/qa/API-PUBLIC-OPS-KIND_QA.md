@@ -22,7 +22,7 @@ $env:OMS_API_E2E_SERVICE_TOKEN = "<OMS2 service token>"  # optional
 python -m pytest platform/tests/e2e/test_public_ops_api_kind.py -q
 ```
 
-Ожидаемо: обязательные проверки passed. Тест warm JWKS пропускается без `OMS_API_E2E_DISRUPTIVE=1`, а проверка public performer route с двумя токенами — без `OMS_API_E2E_SERVICE_TOKEN`.
+Ожидаемо: обязательные проверки passed. Тест warm JWKS пропускается без `OMS_API_E2E_DISRUPTIVE=1`, а проверка публичного performer route с двумя токенами (ожидается `404`) — без `OMS_API_E2E_SERVICE_TOKEN`.
 
 ## Disruptive JWKS check
 
@@ -33,19 +33,20 @@ $env:OMS_API_E2E_DISRUPTIVE = "1"
 python -m pytest platform/tests/e2e/test_public_ops_api_kind.py -q
 ```
 
-Ожидаемо: все обязательные проверки passed; если задан `OMS_API_E2E_SERVICE_TOKEN`, выполняется и проверка двух токенов.
+Ожидаемо: все обязательные проверки passed; если задан `OMS_API_E2E_SERVICE_TOKEN`, выполняется и проверка, что публичный performer route с JWT и service token возвращает `404`.
 
 ## Coverage
 
 - public и ops hosts не маршрутизируют чужие paths;
 - `/v1/internal/*`, `/v1/external/*`, `/v1/auth/verify` и `/oms2/health` не доступны на API host;
 - `/v1/performers/sync` и `/v1/performers/by-person/*` не вызывают внутренние handlers OMS5 на API host;
+- `/v1/performers/{performerId}` удалён из public API и возвращает `404` на API host;
 - anonymous login и shift-offer capability route доходят до backend;
 - unknown shift-offer token возвращает `detail.code=offer_token_not_found`;
 - OMS3 и OMS4 problem-events доступны только на ops host;
 - missing и invalid JWT дают `401`;
-- People, work periods, report tasks, notifications, performers, shifts, clients и timesheets доходят до назначенных backend-ов;
-- public performer route требует одновременно Bearer JWT и service token;
+- People, work periods, report tasks, notifications, shifts, clients и timesheets доходят до назначенных backend-ов;
+- preflight защищённого маршрута разрешает `X-Service-Token`;
 - cached JWKS принимает unexpired token при остановленном OMS1; тест сам прогревает кэш до остановки OMS1.
 
 ## Limits

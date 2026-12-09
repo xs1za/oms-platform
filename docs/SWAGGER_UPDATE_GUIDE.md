@@ -6,13 +6,13 @@
 
 Swagger UI можно запустить двумя способами: Docker-контейнером на хосте или Deployment в kind. Public UI открывается на `http://localhost:8088`, ops UI — на `http://localhost:8089`. Для public действует CORS-политика `oms-web-cors`.
 
-| Критерий | Docker | kind |
-|---|---|---|
-| Основное назначение | Ежедневная работа с контрактом | Проверка кластерного манифеста, демонстрация |
-| Нужен кластер | Нет | Да |
-| Обновление спецификации | Изменить файл и обновить страницу | Применить ConfigMap и выполнить `rollout restart` |
-| Время жизни | Пока работает Docker; с `--restart unless-stopped` переживает перезапуск Docker | Пока работают pod и `kubectl port-forward` |
-| Основной вариант | Да | Нет |
+| Критерий                | Docker                                                                          | kind                                              |
+| ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Основное назначение     | Ежедневная работа с контрактом                                                  | Проверка кластерного манифеста, демонстрация      |
+| Нужен кластер           | Нет                                                                             | Да                                                |
+| Обновление спецификации | Изменить файл и обновить страницу                                               | Применить ConfigMap и выполнить `rollout restart` |
+| Время жизни             | Пока работает Docker; с `--restart unless-stopped` переживает перезапуск Docker | Пока работают pod и `kubectl port-forward`        |
+| Основной вариант        | Да                                                                              | Нет                                               |
 
 Docker-вариант выбирайте по умолчанию. Kind-вариант нужен, когда требуется проверить именно кластерный Deployment/ConfigMap. CORS он не упрощает: public UI по-прежнему открывается на `http://localhost:8088`, ops UI — на `http://localhost:8089`, а API вызывается на `http://api.oms.test` или `http://ops.oms.test`.
 
@@ -22,6 +22,8 @@ Docker-вариант выбирайте по умолчанию. Kind-вари�
 - `platform/contracts/openapi_oms_public.json` - собранный public bundle.
 - `platform/contracts/openapi_oms_ops.json` - собранный ops bundle.
 - `platform/scripts/generate_openapi_bundles.py` - сборка из service-owned `api/openapi.yaml`.
+
+Postman collections и OpenAPI bundles пересобираются по `platform/docs/POSTMAN_OPENAPI_WORKFLOW.md`.
 
 Public Swagger UI использует `servers: https://api.oms.it-spectr.com`, Ops Swagger UI — `https://ops.oms.it-spectr.com`. Для Dev/Kind запускайте генератор с `--local`: серверы станут `http://api.oms.test` и `http://ops.oms.test`. Health endpoints `/health`, `/health/live` и `/health/ready` не версионируются.
 
@@ -252,11 +254,11 @@ Port-forward работает, пока открыт терминал. Посл�
 http://localhost:8088
 ```
 
-Если порт `8088` занят Docker-вариантом, остановите контейнер `oms-swagger-ui-public`. Другой хост-порт потребует добавить новый origin в `securitypolicy-cors.yaml`.
+Если порт `8088` занят Docker-вариантом, остановите контейнер `oms-swagger-ui-public`. Другой хост-порт или hostname потребует добавить новый origin в `securitypolicy-jwt.yaml` и `securitypolicy-cors.yaml`. По умолчанию разрешены `http://localhost:8088`, `http://127.0.0.1:8088` и `http://ops.oms.test:8088`.
 
 ## CORS для try it out
 
-Swagger UI выполняет `Try it out` из браузера. Public UI открыт на `http://localhost:8088`, а API вызывается на `http://api.oms.test`; браузер может заблокировать запрос из-за CORS.
+Swagger UI выполняет `Try it out` из браузера. Public UI открыт на `http://localhost:8088`, а API вызывается на `http://api.oms.test`; браузер может заблокировать запрос из-за CORS. Origin берётся из адресной строки: если открыть тот же UI как `http://ops.oms.test:8088`, политика должна разрешать именно `http://ops.oms.test:8088`.
 
 Docker и kind с `port-forward` открываются на `http://localhost:8088`, поэтому для них действует одна и та же CORS-политика. Перенос Swagger UI в kind сам по себе CORS не отключает: запросы к API по-прежнему идут с origin `http://localhost:8088` на `http://api.oms.test`.
 
@@ -267,31 +269,54 @@ Undocumented
 TypeError: NetworkError when attempting to fetch resource.
 ```
 
-Если изучение схемы работает, но `Try it out` падает с CORS-ошибкой, используйте один из вариантов:
+Если изучение схемы работает, а `Try it out` падает с `NetworkError`, проверьте preflight. Браузер отправляет `OPTIONS` до `GET`. Ответ `401` без `Access-Control-Allow-Origin` браузер показывает как `NetworkError`, а не как `401`.
 
-- включите CORS в OMS-сервисах для origin Swagger UI;
-- опубликуйте Swagger UI через тот же host/Gateway, что и API;
-- используйте Postman collection для выполнения запросов без браузерных CORS-ограничений.
+Envoy Gateway разрешает только одну `SecurityPolicy` на один `HTTPRoute`. Если политика JWT и политика CORS обе нацелены на `oms-api`, вторая получает статус:
 
-Ops UI на `http://localhost:8089` по умолчанию не получит CORS: политика `oms-web-cors` применяется только к `oms-api` и `oms-api-anonymous`. Чтобы включить `Try it out` для ops, добавьте `oms-ops` в `targetRefs` и `http://localhost:8089` в `allowOrigins`.
+```text
+Unable to target HTTPRoute oms-api, another SecurityPolicy has already attached to it
+```
 
-В текущих манифестах CORS включен в Gateway API `SecurityPolicy` для локального Swagger UI:
+Тогда preflight защищённых маршрутов уходит в JWT-фильтр и получает `401 Jwt is missing` без CORS headers. В текущих манифестах JWT и CORS для `oms-api` описаны в `securitypolicy-jwt.yaml`, а `securitypolicy-cors.yaml` покрывает только `oms-api-anonymous`.
+
+Проверьте статус политик:
 
 ```powershell
+kubectl get securitypolicy -n oms
+```
+
+Обе политики должны показывать `Accepted=True`. Затем проверьте preflight защищённого маршрута:
+
+```powershell
+curl.exe -i -X OPTIONS -H "Origin: http://localhost:8088" `
+  -H "Access-Control-Request-Method: GET" `
+  -H "Access-Control-Request-Headers: authorization,accept" `
+  http://api.oms.test/v1/people/1232/performer-profile
+```
+
+Ожидаемо: `200 OK` и заголовок `access-control-allow-origin: http://localhost:8088`. Сам `GET` без токена вернёт `401 Jwt is missing` уже с CORS headers, поэтому Swagger UI покажет ответ вместо `NetworkError`. Откройте `Authorize` и передайте JWT, полученный через `POST /v1/auth/token`.
+
+Для маршрутов, где браузер отправляет `X-Service-Token`, preflight должен разрешать этот заголовок. Envoy может вернуть `200` и `access-control-allow-origin`, но если `X-Service-Token` нет в `access-control-allow-headers`, браузер заблокирует запрос. Заголовок остаётся в `allowHeaders`, даже когда публичный `GET /v1/performers/{performerId}` удалён. Проверка на защищённом маршруте `/v1/shifts`:
+
+```powershell
+curl.exe -i -X OPTIONS -H "Origin: http://localhost:8088" `
+  -H "Access-Control-Request-Method: GET" `
+  -H "Access-Control-Request-Headers: authorization,x-service-token" `
+  http://api.oms.test/v1/shifts
+```
+
+Ожидаемо: `access-control-allow-headers` содержит `X-Service-Token`. Если заголовка нет, добавьте его в `allowHeaders` обеих `SecurityPolicy` и примените манифесты.
+
+Ops UI на `http://localhost:8089` по умолчанию не получит CORS: ни одна политика не нацелена на `oms-ops`. Чтобы включить `Try it out` для ops, добавьте `oms-ops` в `targetRefs` и `http://localhost:8089` в `allowOrigins`.
+
+CORS для защищённых и анонимных маршрутов разделён по двум файлам. Примените оба:
+
+```powershell
+kubectl apply -f platform/k8s/gateway/securitypolicy-jwt.yaml
 kubectl apply -f platform/k8s/gateway/securitypolicy-cors.yaml
 ```
 
-После применения проверьте наличие CORS headers для public API:
-
-```powershell
-curl.exe -i -H "Origin: http://localhost:8088" http://api.oms.test/health
-```
-
-В ответе должен быть заголовок:
-
-```text
-Access-Control-Allow-Origin: http://localhost:8088
-```
+После применения повторите preflight из раздела выше. Заголовок `Access-Control-Allow-Origin: http://localhost:8088` в ответе подтверждает, что браузер пропустит запрос.
 
 ## Рекомендуемый workflow
 

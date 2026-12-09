@@ -7,7 +7,6 @@ import urllib.request
 
 import pytest
 
-
 pytestmark = pytest.mark.skipif(
     os.getenv("OMS_API_E2E_KIND") != "1",
     reason="set OMS_API_E2E_KIND=1 to run public/ops Kind checks",
@@ -37,6 +36,25 @@ def request(
         except json.JSONDecodeError:
             payload = {"raw": response_body}
         return exc.code, payload
+
+
+def preflight(host: str, path: str, origin: str, requested_headers: str):
+    base = os.getenv("OMS_API_E2E_BASE_URL", "http://127.0.0.1")
+    req = urllib.request.Request(
+        base + path,
+        method="OPTIONS",
+        headers={
+            "Host": host,
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": requested_headers,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            return response.status, response.headers
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers
 
 
 def access_token() -> str:
@@ -131,7 +149,7 @@ def test_public_routes_reach_assigned_backends_with_user_jwt():
         ("/v1/work-periods", "GET", None, {404, 405}),
         ("/v1/report-tasks/not-a-real-task", "GET", None, {404}),
         ("/v1/notifications/email", "POST", "{}", {422}),
-        ("/v1/performers/1", "GET", None, {401}),
+        ("/v1/performers/1", "GET", None, {404}),
         ("/v1/shifts", "POST", "{}", {422}),
         ("/v1/clients", "POST", "{}", {422}),
         ("/v1/timesheets", "POST", "{}", {422}),
@@ -147,15 +165,36 @@ def test_public_routes_reach_assigned_backends_with_user_jwt():
         assert status in expected, (path, status, payload)
 
 
-def test_performer_route_requires_service_token_with_user_jwt():
+def test_preflight_allows_service_token_header():
+    status, headers = preflight(
+        "api.oms.test",
+        "/v1/shifts",
+        "http://ops.oms.test:8088",
+        "authorization,x-service-token",
+    )
+    assert status == 200
+    assert headers.get("Access-Control-Allow-Origin") == "http://ops.oms.test:8088"
+    allowed = {
+        item.strip().lower()
+        for item in (headers.get("Access-Control-Allow-Headers") or "").split(",")
+    }
+    assert "x-service-token" in allowed, headers.get("Access-Control-Allow-Headers")
+
+
+def test_public_performer_route_is_not_reachable():
     token = access_token()
     status, payload = request(
         "api.oms.test",
         "/v1/performers/00000000-0000-0000-0000-000000000000",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert status == 401, payload
-    assert payload["detail"]["code"] == "service_token_required", payload
+    assert status == 404, payload
+
+    anonymous_status, anonymous_payload = request(
+        "api.oms.test",
+        "/v1/performers/00000000-0000-0000-0000-000000000000",
+    )
+    assert anonymous_status == 404, anonymous_payload
 
 
 def test_internal_performer_routes_are_not_reachable_on_api_host():
@@ -182,9 +221,9 @@ def test_internal_performer_routes_are_not_reachable_on_api_host():
 
 @pytest.mark.skipif(
     not os.getenv("OMS_API_E2E_SERVICE_TOKEN"),
-    reason="set OMS_API_E2E_SERVICE_TOKEN to check the public performer route",
+    reason="set OMS_API_E2E_SERVICE_TOKEN to check the public performer route is gone",
 )
-def test_performer_route_accepts_user_and_service_tokens():
+def test_public_performer_route_is_not_reachable_with_service_token():
     token = access_token()
     status, payload = request(
         "api.oms.test",
