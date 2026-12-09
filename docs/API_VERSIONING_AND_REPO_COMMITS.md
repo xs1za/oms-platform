@@ -117,7 +117,7 @@ platform/contracts/api_resource_registry.yaml
 platform/contracts/spec-sources.yaml
 ```
 
-`openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` — переходный baseline. Они не участвуют в сборке public/ops bundles, и новые изменения в них не вносятся.
+`openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` — переходный baseline. Они не участвуют в сборке public/ops bundles, и новые изменения в них не вносятся. Исключение по использованию: `postman_oms_microservices_collection.json` остаётся источником запроса `OMS1 service token` (AUTH-05) для внутреннего `/auth/service-token`.
 
 Примеры семейств:
 
@@ -130,11 +130,13 @@ platform/contracts/spec-sources.yaml
 | `report_problem_events`       | OMS3     | ops    | `/v1/reports/problem-events`                                                                       |
 | `notifications`               | OMS4     | public | `/v1/notifications`                                                                                |
 | `notification_problem_events` | OMS4     | ops    | `/v1/notifications/problem-events`                                                                 |
-| `performers`                  | OMS5     | public | `/v1/performers`                                                                                   |
+| `performers`                  | OMS5     | internal | `/v1/performers` (не публикуется)                                                                  |
 | `scheduling`                  | OMS5     | public | `/v1/shifts`, `/v1/shift-offers`                                                                   |
 | `clients`                     | OMS5     | public | `/v1/clients`                                                                                      |
 | `timesheets`                  | OMS5     | public | `/v1/timesheets`                                                                                   |
 | `operations`                  | OMS5     | ops    | `/v1/operations`                                                                                   |
+
+Семейство `performers` имеет `plane: internal`: путь остаётся в registry для описания владельца и контракта, но не попадает в public/ops bundles и не маршрутизируется Gateway. Публичный `GET /v1/performers/{performerId}` удалён по `INFRA-SEC-0002`; чтение проекции выполняется внутри кластера через OMS5 `/internal/performers/*`.
 
 Gateway переписывает публичный prefix во внутренний backend prefix. Вложенные пути наследуют major и plane своего семейства. Внутренние префиксы заданы в `api_resource_registry.yaml -> internal_prefixes`: `/internal/performers`, `/internal/shifts`, `/external/assignment-stats`, `/auth/service-token`, `/auth/verify`, `/v1/internal`, `/v1/external`, `/v1/auth/service-token`, `/v1/auth/verify`, `/oms1/health`–`/oms5/health`, `/metrics`.
 

@@ -86,7 +86,7 @@ families:
   performers:
     owner: OMS5
     major: 1
-    plane: public
+    plane: internal
     auth_mode: user_jwt_and_service_token
     public_prefixes:
       - /v1/performers
