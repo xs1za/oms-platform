@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 .env
 *.env
+token.txt
 .runtime/
 .env.k8s*
 *.pem
