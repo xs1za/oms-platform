@@ -1,8 +1,11 @@
 import importlib
+import os
 import sys
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -179,6 +182,136 @@ class ImportTransformationTest(unittest.TestCase):
         transformed = self.importer.transform_record(record, "OMS3")
         self.assertEqual(transformed["last_failed_at"], transformed["first_failed_at"])
         self.assertEqual(transformed["updated_at"], transformed["first_failed_at"])
+
+
+TOPOLOGY_ENV_BY_SERVICE = {
+    "OMS3": {
+        "PROBLEM_EVENTS_RETRY_EXCHANGE": "problem-events.retry.exchange",
+        "PROBLEM_EVENTS_REPROCESS_EXCHANGE": "problem-events.reprocess.exchange",
+        "PROBLEM_EVENTS_RETRY_5M_QUEUE": "problem-events.retry.5m",
+        "PROBLEM_EVENTS_RETRY_15M_QUEUE": "problem-events.retry.15m",
+        "PROBLEM_EVENTS_RETRY_1H_QUEUE": "problem-events.retry.1h",
+        "PROBLEM_EVENTS_REPROCESS_QUEUE": "problem-events.reprocess",
+        "PROBLEM_EVENTS_MANUAL_REPROCESS_QUEUE": "problem-events.reprocess.manual",
+    },
+    "OMS4": {
+        "PROBLEM_EVENTS_RETRY_EXCHANGE": "problem-events.retry.exchange.oms4",
+        "PROBLEM_EVENTS_REPROCESS_EXCHANGE": "problem-events.reprocess.exchange.oms4",
+        "PROBLEM_EVENTS_RETRY_5M_QUEUE": "problem-events.retry.5m.oms4",
+        "PROBLEM_EVENTS_RETRY_15M_QUEUE": "problem-events.retry.15m.oms4",
+        "PROBLEM_EVENTS_RETRY_1H_QUEUE": "problem-events.retry.1h.oms4",
+        "PROBLEM_EVENTS_REPROCESS_QUEUE": "problem-events.reprocess.oms4",
+        "PROBLEM_EVENTS_MANUAL_REPROCESS_QUEUE": "problem-events.reprocess.manual.oms4",
+    },
+}
+
+
+class TopologyBindingTest(unittest.TestCase):
+    class RecordingChannel:
+        def __init__(self):
+            self.bindings = []
+
+        def exchange_declare(self, exchange, exchange_type, durable):
+            pass
+
+        def queue_declare(self, queue, durable, arguments=None):
+            pass
+
+        def queue_bind(self, queue, exchange, routing_key):
+            self.bindings.append(
+                {"queue": queue, "exchange": exchange, "routing_key": routing_key}
+            )
+
+    def test_retry_queue_bindings_use_queue_names_as_routing_keys(self):
+        for service, env in TOPOLOGY_ENV_BY_SERVICE.items():
+            with self.subTest(service=service), mock.patch.dict(os.environ, env, clear=False):
+                problem_events = import_service_modules(service, "app.problem_events")[0]
+                channel = self.RecordingChannel()
+
+                problem_events.declare_problem_events_topology(channel)
+
+                settings = problem_events.settings
+                retry_bindings = {
+                    item["queue"]: item["routing_key"]
+                    for item in channel.bindings
+                    if item["exchange"] == settings.problem_events_retry_exchange
+                }
+                for _interval, _delay, queue_name in problem_events.RETRY_INTERVALS:
+                    self.assertEqual(retry_bindings[queue_name], queue_name)
+
+    def test_reprocess_bindings_keep_static_routing_keys(self):
+        for service, env in TOPOLOGY_ENV_BY_SERVICE.items():
+            with self.subTest(service=service), mock.patch.dict(os.environ, env, clear=False):
+                problem_events = import_service_modules(service, "app.problem_events")[0]
+                channel = self.RecordingChannel()
+
+                problem_events.declare_problem_events_topology(channel)
+
+                settings = problem_events.settings
+                routing_keys = {
+                    item["queue"]: item["routing_key"]
+                    for item in channel.bindings
+                    if item["exchange"] == settings.problem_events_reprocess_exchange
+                }
+                self.assertEqual(
+                    routing_keys[settings.problem_events_reprocess_queue],
+                    "problem-events.reprocess",
+                )
+                self.assertEqual(
+                    routing_keys[settings.problem_events_manual_reprocess_queue],
+                    "problem-events.reprocess.manual",
+                )
+
+
+class RelayHeartbeatTest(unittest.TestCase):
+    def _run_idle_relay(self, service):
+        relay = import_service_modules(service, "app.problem_event_relay")[0]
+        stop = threading.Event()
+        observed = {"time_limit": None, "run_once": 0}
+
+        class FakeChannel:
+            def confirm_delivery(self):
+                pass
+
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+            def channel(self):
+                return FakeChannel()
+
+            def process_data_events(self, time_limit):
+                observed["time_limit"] = time_limit
+                stop.set()
+
+        class FakeTime:
+            def sleep(self, seconds):
+                stop.set()
+
+        def fake_run_once(publisher):
+            observed["run_once"] += 1
+            if observed["run_once"] > 5:
+                raise RuntimeError("relay does not service the idle connection")
+            return 0, 0, 0
+
+        relay.create_connection = lambda: FakeConnection()
+        relay.declare_problem_events_topology = lambda channel: None
+        relay.run_once = fake_run_once
+        relay.time = FakeTime()
+
+        relay.run_forever(stop)
+        return observed
+
+    def test_idle_relay_services_connection_instead_of_sleeping(self):
+        for service in ("OMS3", "OMS4"):
+            with self.subTest(service=service):
+                observed = self._run_idle_relay(service)
+
+                self.assertEqual(observed["run_once"], 1)
+                self.assertEqual(observed["time_limit"], 1)
 
 
 if __name__ == "__main__":
