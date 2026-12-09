@@ -7,7 +7,7 @@
   },
   "servers": [
     {
-      "url": "https://api.oms.it-spectr.com"
+      "url": "http://api.oms.test"
     }
   ],
   "paths": {

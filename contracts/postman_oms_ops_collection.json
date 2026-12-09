@@ -5351,23 +5351,28 @@
   "variable": [
     {
       "key": "api_base_url",
-      "value": "http://api.oms.test"
+      "value": "http://api.oms.test",
+      "description": "Base URL публичного API через gateway."
     },
     {
       "key": "ops_base_url",
-      "value": "http://ops.oms.test"
+      "value": "http://ops.oms.test",
+      "description": "Base URL ops API через gateway."
     },
     {
       "key": "access_token",
-      "value": ""
+      "value": "",
+      "description": "Пользовательский JWT OMS1. Заполняется запросом oms1UserToken."
     },
     {
       "key": "service_token",
-      "value": ""
+      "value": "",
+      "description": "Сырой OMS2_SERVICE_SECRET для заголовка X-Service-Token. Это не JWT из /v1/auth/service-token."
     },
     {
       "key": "internal_service_token",
-      "value": ""
+      "value": "",
+      "description": "Сырой OMS5_INTERNAL_SERVICE_SECRET для внутренних вызовов."
     },
     {
       "key": "userId",

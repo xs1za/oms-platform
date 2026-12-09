@@ -171,6 +171,102 @@ class OpenApiBundleTest(unittest.TestCase):
             headers,
         )
 
+    def test_postman_includes_required_header_parameters(self):
+        bundle = {
+            "paths": {
+                "/v1/people": {
+                    "post": {
+                        "operationId": "oms2CreatePerson",
+                        "x-oms-api-family": "people",
+                        "security": [{"bearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "Idempotency-Key",
+                                "in": "header",
+                                "required": True,
+                                "schema": {"type": "string", "format": "uuid"},
+                            },
+                            {
+                                "name": "X-Optional",
+                                "in": "header",
+                                "required": False,
+                                "schema": {"type": "string"},
+                            },
+                        ],
+                        "responses": {},
+                    }
+                }
+            }
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        headers = collection["item"][0]["item"][0]["request"]["header"]
+        self.assertIn({"key": "Idempotency-Key", "value": "{{$guid}}"}, headers)
+        self.assertNotIn("X-Optional", [header["key"] for header in headers])
+        self.assertEqual([header["key"] for header in headers].count("Authorization"), 1)
+
+    def test_postman_token_request_saves_access_token(self):
+        bundle = {
+            "paths": {
+                "/v1/auth/token": {
+                    "post": {
+                        "operationId": "oms1UserToken",
+                        "x-oms-api-family": "auth",
+                        "security": [],
+                        "responses": {
+                            "200": {
+                                "description": "Token issued",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {"type": "object"},
+                                        "example": {"access_token": "jwt"},
+                                    }
+                                },
+                            }
+                        },
+                    }
+                },
+                "/v1/auth/service-token": {
+                    "post": {
+                        "operationId": "oms1ServiceToken",
+                        "x-oms-api-family": "auth",
+                        "security": [],
+                        "responses": {
+                            "200": {
+                                "description": "Token issued",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {"type": "object"},
+                                        "example": {"access_token": "jwt"},
+                                    }
+                                },
+                            }
+                        },
+                    }
+                },
+                "/v1/people": {
+                    "get": {
+                        "operationId": "oms2People",
+                        "x-oms-api-family": "people",
+                        "responses": {},
+                    }
+                },
+            }
+        }
+        collection = self.generator.postman_collection(bundle, "public")
+        items = {
+            item["name"]: item
+            for folder in collection["item"]
+            for item in folder["item"]
+        }
+        token_event = items["oms1UserToken"]["event"][0]
+        self.assertEqual(token_event["listen"], "test")
+        script = "\n".join(token_event["script"]["exec"])
+        self.assertIn('pm.collectionVariables.set("access_token", body.access_token);', script)
+        self.assertIn('pm.environment.set("access_token", body.access_token);', script)
+        service_script = items["oms1ServiceToken"]
+        self.assertNotIn("event", service_script)
+        self.assertNotIn("event", items["oms2People"])
+
     def test_postman_includes_request_body_and_response_examples(self):
         bundle = {
             "paths": {

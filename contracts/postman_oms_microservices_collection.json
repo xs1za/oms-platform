@@ -5685,7 +5685,7 @@
             "description": "### OMS1 service token\n\n### Request JSON Schema\n```json\n{\n  \"type\": \"object\",\n  \"required\": [\n    \"client_id\",\n    \"client_secret\"\n  ],\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"client_id\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"client_secret\": {\n      \"type\": \"string\",\n      \"minLength\": 1\n    }\n  }\n}\n```",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"client_id\": \"OMS2\",\n  \"client_secret\": \"oms2-secret\"\n}",
+              "raw": "{\n  \"client_id\": \"OMS2\",\n  \"client_secret\": \"{{service_token}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json",
@@ -5769,8 +5769,11 @@
                 "exec": [
                   "if (pm.response.code === 200) {",
                   "    const json = pm.response.json();",
-                  "    pm.environment.set(\"service_token\", json.access_token);",
-                  "    console.log(\"service_token сохранён в окружение:\", pm.environment.name);",
+                  "    pm.collectionVariables.set(\"oms2_service_jwt\", json.access_token);",
+                  "    if (pm.environment.name) {",
+                  "        pm.environment.set(\"oms2_service_jwt\", json.access_token);",
+                  "    }",
+                  "    console.log(\"oms2_service_jwt сохранён:\", pm.environment.name || \"collection\");",
                   "}"
                 ]
               }
@@ -6778,19 +6781,28 @@
     },
     {
       "key": "access_token",
-      "value": ""
+      "value": "",
+      "description": "Пользовательский JWT OMS1. Заполняется запросом OMS1 user token."
     },
     {
       "key": "service_token",
-      "value": ""
+      "value": "",
+      "description": "Сырой OMS2_SERVICE_SECRET для X-Service-Token. Не JWT."
+    },
+    {
+      "key": "oms2_service_jwt",
+      "value": "",
+      "description": "Service JWT OMS2 из AUTH-05. Не использовать как X-Service-Token."
     },
     {
       "key": "oms2_service_secret",
-      "value": ""
+      "value": "",
+      "description": "Сырой OMS2_SERVICE_SECRET для X-Service-Token."
     },
     {
       "key": "oms5_internal_service_secret",
-      "value": ""
+      "value": "",
+      "description": "Сырой OMS5_INTERNAL_SERVICE_SECRET для X-Service-Token."
     },
     {
       "key": "taskId",

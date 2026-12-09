@@ -71,6 +71,19 @@ class PostmanGenerationTest(unittest.TestCase):
         performer = next(request for name, request in requests.items() if "by person_id" in name.lower())
         self.assertIn({"key": "X-Service-Token", "value": "{{oms2_service_secret}}"}, performer["header"])
 
+    def test_service_token_request_uses_collection_variable(self):
+        generator = load_generator()
+        openapi = json.loads(OPENAPI.read_text(encoding="utf-8"))
+        collection = generator.generate_collection(
+            openapi,
+            generator.empty_collection(openapi),
+            from_scratch=True,
+        )
+
+        requests = {item["name"]: item["request"] for item in walk(collection["item"])}
+        payload = json.loads(requests["OMS1 service token"]["body"]["raw"])
+        self.assertEqual(payload["client_secret"], "{{service_token}}")
+
     def test_collection_uses_versioned_paths(self):
         collection = json.loads(COLLECTION.read_text(encoding="utf-8"))
 
