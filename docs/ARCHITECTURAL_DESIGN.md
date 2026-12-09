@@ -423,11 +423,13 @@ platform/contracts/postman_oms_public_collection.json
 platform/contracts/postman_oms_ops_collection.json
 ```
 
-Генерация:
+Генерация в локальном режиме (стандарт для разработки и тестовых окружений):
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
+
+Production servers включаются сознательно: `generate_openapi_bundles.py --production`. Production bundle не коммитится.
 
 Проверка:
 

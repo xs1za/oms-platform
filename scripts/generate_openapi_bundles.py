@@ -131,7 +131,7 @@ def build_bundle(
     sources: dict[str, Path],
     plane: str,
     *,
-    local: bool = False,
+    local: bool = True,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     families = registry["families"]
     all_prefixes = [
@@ -579,7 +579,7 @@ def build_all(
     sources_path: Path,
     output_dir: Path,
     *,
-    local: bool = False,
+    local: bool = True,
 ) -> list[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     registry = load_structured(registry_path)
@@ -600,11 +600,29 @@ def build_all(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description=(
+            "Build public/ops bundles. Local servers are the default; "
+            "production servers require the explicit --production flag."
+        )
+    )
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
     parser.add_argument("--sources", type=Path, default=DEFAULT_SOURCES)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--local", action="store_true", help="Use api.oms.test and ops.oms.test servers")
+    servers = parser.add_mutually_exclusive_group()
+    servers.add_argument(
+        "--local",
+        dest="local",
+        action="store_true",
+        default=True,
+        help="Use http://api.oms.test and http://ops.oms.test servers (default)",
+    )
+    servers.add_argument(
+        "--production",
+        dest="local",
+        action="store_false",
+        help="Use https://api.oms.it-spectr.com and https://ops.oms.it-spectr.com servers",
+    )
     args = parser.parse_args()
     try:
         written = build_all(args.registry, args.sources, args.output_dir, local=args.local)
