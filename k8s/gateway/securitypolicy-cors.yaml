@@ -1,5 +1,6 @@
-# CORS для API. В Gateway API нет стандартного фильтра CORS,
-# поэтому используется SecurityPolicy от Envoy Gateway.
+# CORS для анонимных public routes. Защищённые маршруты (oms-api) получают CORS
+# в securitypolicy-jwt.yaml: Envoy Gateway разрешает только одну SecurityPolicy
+# на targetRef, две отдельные политики конфликтуют и CORS не применяется.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
@@ -9,14 +10,12 @@ spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
-      name: oms-api
-    - group: gateway.networking.k8s.io
-      kind: HTTPRoute
       name: oms-api-anonymous
   cors:
     allowOrigins:
       - "http://localhost:8088"
       - "http://127.0.0.1:8088"
+      - "http://ops.oms.test:8088"
     allowMethods:
       - GET
       - POST
@@ -28,5 +27,6 @@ spec:
       - Authorization
       - Content-Type
       - Idempotency-Key
+      - X-Service-Token
       - Accept
     allowCredentials: true
