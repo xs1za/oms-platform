@@ -256,6 +256,35 @@ http://localhost:8088
 
 Если порт `8088` занят Docker-вариантом, остановите контейнер `oms-swagger-ui-public`. Другой хост-порт или hostname потребует добавить новый origin в `securitypolicy-jwt.yaml` и `securitypolicy-cors.yaml`. По умолчанию разрешены `http://localhost:8088`, `http://127.0.0.1:8088` и `http://ops.oms.test:8088`.
 
+## Проверка токена OMS1
+
+`platform/scripts/verify_token.py` проверяет подпись RS256, claims и живое состояние токена. Зависимости ставятся отдельно:
+
+```powershell
+python -m pip install -r platform/scripts/requirements-verify-token.txt
+```
+
+Проверка через JWKS:
+
+```powershell
+kubectl -n oms port-forward svc/oms1 8001:80
+.\.venv\Scripts\python.exe platform/scripts/verify_token.py --token token.txt
+```
+
+Проверка без кластера по локальному env-файлу:
+
+```powershell
+.\.venv\Scripts\python.exe platform/scripts/verify_token.py --token token.txt --env-file .env.k8s.oms1
+```
+
+Живая проверка: OMS1 подтверждает, что токен ещё принимается.
+
+```powershell
+.\.venv\Scripts\python.exe platform/scripts/verify_token.py --token token.txt --verify-url http://127.0.0.1:8001/auth/verify
+```
+
+Код возврата 0 означает валидный токен, 1 — ошибку подписи, истёкший токен или отказ OMS1. Скрипт печатает claims: email, роли и `auth_version`. Не вставляйте вывод в issue и общие чаты.
+
 ## CORS для try it out
 
 Swagger UI выполняет `Try it out` из браузера. Public UI открыт на `http://localhost:8088`, а API вызывается на `http://api.oms.test`; браузер может заблокировать запрос из-за CORS. Origin берётся из адресной строки: если открыть тот же UI как `http://ops.oms.test:8088`, политика должна разрешать именно `http://ops.oms.test:8088`.
