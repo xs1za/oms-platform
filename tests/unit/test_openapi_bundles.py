@@ -466,6 +466,26 @@ class OpenApiBundleTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.generator.build_bundle(self.registry(), sources, "public")
 
+    def test_servers_default_to_local_and_production_is_explicit(self):
+        self.write_spec(
+            self.root / "OMS1" / "openapi.yaml",
+            {
+                "/v1/auth/token": {"post": {"operationId": "oms1Login", "responses": {"200": {"description": "ok"}}}},
+                "/v1/users/{id}": {"get": {"operationId": "oms1User", "responses": {"200": {"description": "ok"}}}},
+            },
+        )
+        sources = {"OMS1": self.root / "OMS1" / "openapi.yaml"}
+
+        default_public, _ = self.generator.build_bundle(self.registry(), sources, "public")
+        default_ops, _ = self.generator.build_bundle(self.registry(), sources, "ops")
+        production_public, _ = self.generator.build_bundle(self.registry(), sources, "public", local=False)
+        production_ops, _ = self.generator.build_bundle(self.registry(), sources, "ops", local=False)
+
+        self.assertEqual(default_public["servers"], [{"url": "http://api.oms.test"}])
+        self.assertEqual(default_ops["servers"], [{"url": "http://ops.oms.test"}])
+        self.assertEqual(production_public["servers"], [{"url": "https://api.oms.it-spectr.com"}])
+        self.assertEqual(production_ops["servers"], [{"url": "https://ops.oms.it-spectr.com"}])
+
     def test_external_ref_fails(self):
         self.write_spec(
             self.root / "OMS1" / "openapi.yaml",

@@ -146,13 +146,13 @@ Major в URL определяется реестром и меняется то�
 
 1. Создать branch в service repo и изменить `OMS*/api/openapi.yaml`.
 2. Если меняются владелец, plane, major, публичный или backend prefix, обновить `platform/contracts/api_resource_registry.yaml`. Если меняется путь к спецификации или ref, обновить `platform/contracts/spec-sources.yaml`.
-3. В platform workspace пересобрать public/ops bundles и Postman collections:
+3. В platform workspace пересобрать public/ops bundles и Postman collections в локальном режиме:
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
-Для Kind используйте параметр `--local`: servers станут `http://api.oms.test` и `http://ops.oms.test`.
+Локальные servers `http://api.oms.test` и `http://ops.oms.test` — стандарт для разработки, тестовых окружений и Kind. Production servers включаются сознательно через `--production`; production bundle в репозиторий не коммитится.
 
 4. Проверить реестр, JSON и unit-тесты:
 
@@ -393,7 +393,7 @@ chore/k8s-probes
 
 - При изменении семейства обновлен `platform/contracts/api_resource_registry.yaml`.
 - При изменении путей или ref обновлен `platform/contracts/spec-sources.yaml`.
-- `python platform/scripts/generate_openapi_bundles.py` выполнен, public/ops bundles и Postman collections закоммичены.
+- `python platform/scripts/generate_openapi_bundles.py --local` выполнен, public/ops bundles и Postman collections с локальными servers закоммичены.
 - `python platform/scripts/validate_api_registry.py` прошел.
 - `python -m pytest platform/tests/unit -q` прошел.
 - `python -m json.tool` прошел для public/ops bundles и collections.

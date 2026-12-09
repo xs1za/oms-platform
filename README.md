@@ -52,15 +52,19 @@ Platform собирает четыре файла:
 - `platform/contracts/postman_oms_public_collection.json`;
 - `platform/contracts/postman_oms_ops_collection.json`.
 
-Собрать из корня workspace:
+Собрать из корня workspace. Локальные серверы — стандарт для разработки и тестовых окружений:
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
+```
+
+Production servers включаются сознательно:
+
+```powershell
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --production
 ```
 
 Команды вызывают интерпретатор workspace virtualenv напрямую. Активировать venv не обязательно. Глобальный `python` может не содержать `pytest` и `pyyaml`.
-
-`--local` заменяет production servers на `http://api.oms.test` и `http://ops.oms.test`.
 
 Проверка:
 

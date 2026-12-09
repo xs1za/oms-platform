@@ -25,7 +25,7 @@ Docker-вариант выбирайте по умолчанию. Kind-вари�
 
 Postman collections и OpenAPI bundles пересобираются по `platform/docs/POSTMAN_OPENAPI_WORKFLOW.md`.
 
-Public Swagger UI использует `servers: https://api.oms.it-spectr.com`, Ops Swagger UI — `https://ops.oms.it-spectr.com`. Для Dev/Kind запускайте генератор с `--local`: серверы станут `http://api.oms.test` и `http://ops.oms.test`. Health endpoints `/health`, `/health/live` и `/health/ready` не версионируются.
+Стандарт — локальные servers `http://api.oms.test` и `http://ops.oms.test`: их используют Swagger UI на этой машине и Kind. Production servers `https://api.oms.it-spectr.com` и `https://ops.oms.it-spectr.com` включаются только явно, флагом `--production`; production bundle не коммитьте. Health endpoints `/health`, `/health/live` и `/health/ready` не версионируются.
 
 ## Вариант 1: Docker
 
@@ -91,10 +91,10 @@ Get-NetTCPConnection -LocalPort 8088,8089 -State Listen
 
 1. Измените service-owned `OMS*/api/openapi.yaml`.
 2. Если меняются family, plane, major или prefix, обновите `platform/contracts/api_resource_registry.yaml`. Если меняется путь или ref, обновите `platform/contracts/spec-sources.yaml`.
-3. Пересоберите public/ops bundles:
+3. Пересоберите public/ops bundles в локальном режиме:
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
 4. Проверьте реестр и JSON:
@@ -121,10 +121,10 @@ Ctrl+F5
 
 ## Обновление Postman collections
 
-Public/ops collections пересобираются тем же генератором:
+Public/ops collections пересобираются тем же генератором в локальном режиме:
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
 Коллекции перезаписываются целиком. Ручные правки body, scripts и сохранённых ответов не сохраняются. Body и примеры ответов генератор берёт из `api/openapi.yaml`. Для сценариев с scripts используйте отдельные QA-коллекции.
@@ -146,7 +146,7 @@ Bearer <access_token>
 
 ## Базовый URL в Swagger UI
 
-Public bundle использует server `https://api.oms.it-spectr.com`, ops bundle — `https://ops.oms.it-spectr.com`. Для Dev/Kind запускайте генератор с `--local`: серверы станут `http://api.oms.test` и `http://ops.oms.test`.
+Bundles по умолчанию используют локальные servers `http://api.oms.test` и `http://ops.oms.test`. Production servers включаются явно: `generate_openapi_bundles.py --production` даёт `https://api.oms.it-spectr.com` и `https://ops.oms.it-spectr.com`. Production bundle нужен только для публикации в production Swagger UI, в репозиторий его не коммитьте.
 
 Перед `Try it out` отдельный сервис выбирать не нужно: Gateway маршрутизирует `/v1/...` по доменному префиксу.
 
@@ -351,7 +351,7 @@ kubectl apply -f platform/k8s/gateway/securitypolicy-cors.yaml
 
 1. Меняйте API-контракт в service-owned `OMS*/api/openapi.yaml`.
 2. При необходимости обновляйте `api_resource_registry.yaml` или `spec-sources.yaml`.
-3. Пересобирайте bundles и Postman collections: `python platform/scripts/generate_openapi_bundles.py`.
+3. Пересобирайте bundles и Postman collections в локальном режиме: `python platform/scripts/generate_openapi_bundles.py --local`.
 4. Проверяйте JSON через `python -m json.tool` и запускайте `python platform/scripts/validate_api_registry.py`.
 5. Обновляйте Swagger UI: в Docker-варианте достаточно refresh браузера; в kind-варианте заново примените ConfigMap и выполните `kubectl rollout restart deployment/oms-swagger-ui -n oms`.
 6. Импортируйте обновленные public/ops OpenAPI и Postman файлы при необходимости.

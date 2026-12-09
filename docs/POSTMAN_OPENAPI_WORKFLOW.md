@@ -10,21 +10,21 @@
 - `platform/contracts/postman_oms_ops_collection.json` — ops collection.
 - `platform/scripts/generate_openapi_bundles.py` — сборка bundles и collections из фрагментов.
 
-Команды выполняются из корня workspace
+Команды выполняются из корня workspace. Локальные серверы — стандарт для разработки и тестовых окружений; production включается сознательно.
 
-с ключом  `--local` серверы будут`http://api.oms.test` и `http://ops.oms.test`:
+С ключом `--local` (режим по умолчанию) серверы в bundles будут `http://api.oms.test` и `http://ops.oms.test`:
 
 ```powershell
 .\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
-без ключа  `--local` серверы будут `ttps://api.oms.it-spectr.com` и  `https://ops.oms.it-spectr.com`:
+С ключом `--production` серверы будут `https://api.oms.it-spectr.com` и `https://ops.oms.it-spectr.com`:
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --production
 ```
 
-`--local` заменяет production servers в OpenAPI на `http://api.oms.test` и `http://ops.oms.test`. Переменные `api_base_url` и `ops_base_url` в Postman collections уже указывают на эти адреса.
+`--production` меняет только `servers` в OpenAPI bundles. Переменные `api_base_url` и `ops_base_url` в Postman collections всегда указывают на `http://api.oms.test` и `http://ops.oms.test`; для другого окружения задайте их в Postman environment.
 
 Старые файлы `openapi_oms_microservices.json` и `postman_oms_microservices_collection.json` остаются переходным baseline до завершения миграции. В сборке public/ops bundles они не участвуют. Запрос `OMS1 service token` (AUTH-05) есть только в `platform/contracts/postman_oms_microservices_collection.json`, потому что `/auth/service-token` — внутренний endpoint.
 
@@ -72,6 +72,15 @@ Source of truth распределён: команда владеет `api/opena
 
 Test scripts, pre-request scripts и mock responses не переносятся: в OpenAPI для них нет источника. Если нужны сценарии с scripts и mock responses, храните их отдельно, а не правьте generated collection. Исключение — `oms1UserToken`: генератор добавляет script, который сохраняет `access_token` в collection variable и в активное Postman environment. `oms1ServiceToken` в public/ops bundles не попадает: `/v1/auth/service-token` — внутренний endpoint, он есть только в `platform/contracts/postman_oms_microservices_collection.json` (запрос `OMS1 service token`). Его script сохраняет service JWT в `oms2_service_jwt`; это значение не подходит для `X-Service-Token` в OMS5. Другие scripts остаются ручными и пропадут при пересборке. Переменная `internal_service_token` нужна для прямых внутренних вызовов в QA-сценариях; внутренние endpoints в public/ops bundles не попадают.
 
+## Что проверяет Postman v12
+
+Генератор не встраивает OpenAPI-схемы в collection JSON: формат Postman collection не хранит body schema, поэтому при экспорте и импорте типы тела теряются ([обсуждение в Postman Community](https://community.postman.com/t/postman-collection-export-limitations-loss-of-parameters-additional-properties-and-body-schemas/83533)). Схема и коллекция в Postman существуют раздельно:
+
+- **Spec Hub**: валидация спецификации проверяет её синтаксис и governance-правила, но не тела запросов из checked-in коллекций;
+- **коллекция, сгенерированная из импортированного OpenAPI**: Postman собирает её отдельно, она не синхронизируется с `postman_oms_public_collection.json` и не заменяет checked-in артефакт.
+
+Тело запроса против контракта проверяйте по самому bundle: `openapi_oms_public.json` и `openapi_oms_ops.json` содержат `requestBody` и полные схемы, поэтому схему нужной операции можно извлечь и проверить тело любым JSON Schema-валидатором, например `jsonschema`.
+
 ## Порядок внесения изменений
 
 1. Измените API-контракт в `OMS*/api/openapi.yaml`.
@@ -79,7 +88,7 @@ Test scripts, pre-request scripts и mock responses не переносятся:
 3. Пересоберите bundles и collections:
 
 ```powershell
-.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py
+.\.venv\Scripts\python.exe platform/scripts/generate_openapi_bundles.py --local
 ```
 
 4. Проверьте реестр, JSON и unit-тесты:
@@ -95,7 +104,7 @@ Test scripts, pre-request scripts и mock responses не переносятся:
 
 5. Импортируйте или обновите public/ops collections в Postman.
 
-`api-bundles` workflow запускает `validate_api_registry.py`, пересобирает bundles из `main` всех репозиториев и падает, если закоммиченные файлы расходятся со спецификациями.
+`api-bundles` workflow запускает `validate_api_registry.py`, пересобирает bundles и collections с `--local` из `main` всех репозиториев и падает, если закоммиченные файлы расходятся со спецификациями. Production-вариант workflow не собирает: production servers включаются только вручную.
 
 ## Проверка после генерации
 
