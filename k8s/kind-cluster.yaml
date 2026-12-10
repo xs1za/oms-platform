@@ -25,3 +25,9 @@ nodes:
         containerPath: /mnt/oms-data/oms5-postgres-data
       - hostPath: "D:\\ProjectsDocker\\extrawork\\.runtime\\oms3-reports-data"
         containerPath: /mnt/oms-data/oms3-reports-data
+      - hostPath: "D:\\ProjectsDocker\\extrawork\\.runtime\\kafka-data"
+        containerPath: /mnt/oms-data/kafka-data
+      - hostPath: "D:\\ProjectsDocker\\extrawork\\.runtime\\opensearch-data"
+        containerPath: /mnt/oms-data/opensearch-data
+      - hostPath: "D:\\ProjectsDocker\\extrawork\\.runtime\\prometheus-data"
+        containerPath: /mnt/oms-data/prometheus-data

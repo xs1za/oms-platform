@@ -5,6 +5,8 @@ metadata:
   namespace: oms
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: rabbitmq
@@ -25,11 +27,16 @@ spec:
             requests:
               cpu: 100m
               memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
           env:
             - name: RABBITMQ_DEFAULT_USER
               value: oms
             - name: RABBITMQ_DEFAULT_PASS
               value: oms
+            - name: RABBITMQ_NODENAME
+              value: rabbit@localhost
           readinessProbe:
             exec:
               command: ["rabbitmq-diagnostics", "-q", "ping"]
@@ -42,6 +49,23 @@ spec:
             initialDelaySeconds: 40
             periodSeconds: 20
             timeoutSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: rabbitmq-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rabbitmq-data
+  namespace: oms
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 2Gi
 ---
 apiVersion: v1
 kind: Service

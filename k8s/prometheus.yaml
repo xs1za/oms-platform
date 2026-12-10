@@ -1,3 +1,26 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: prometheus-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: prometheus-data-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: prometheus-local
+  hostPath:
+    path: /mnt/oms-data/prometheus-data
+    type: DirectoryOrCreate
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -271,7 +294,8 @@ metadata:
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: standard
+  storageClassName: prometheus-local
+  volumeName: prometheus-data-pv
   resources:
     requests:
       storage: 5Gi

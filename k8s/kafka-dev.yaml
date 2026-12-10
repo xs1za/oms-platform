@@ -1,3 +1,26 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: kafka-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kafka-data-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: kafka-local
+  hostPath:
+    path: /mnt/oms-data/kafka-data
+    type: DirectoryOrCreate
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -76,6 +99,7 @@ spec:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
+        storageClassName: kafka-local
         resources:
           requests:
             storage: 5Gi

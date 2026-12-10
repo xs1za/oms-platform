@@ -1,3 +1,26 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: opensearch-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: opensearch-data-pv
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: opensearch-local
+  hostPath:
+    path: /mnt/oms-data/opensearch-data
+    type: DirectoryOrCreate
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -99,7 +122,7 @@ spec:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
-        storageClassName: standard
+        storageClassName: opensearch-local
         resources:
           requests:
             storage: 50Gi

@@ -9,6 +9,8 @@ metadata:
     service: oms4
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: mailhog
@@ -35,6 +37,31 @@ spec:
             limits:
               cpu: 100m
               memory: 128Mi
+          env:
+            - name: MH_STORAGE
+              value: maildir
+            - name: MH_MAILDIR_PATH
+              value: /maildir
+          volumeMounts:
+            - name: data
+              mountPath: /maildir
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mailhog-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mailhog-data
+  namespace: oms
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: Service
