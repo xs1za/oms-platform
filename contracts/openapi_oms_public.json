@@ -5403,6 +5403,24 @@
           "manual_action_stalled": {
             "type": "boolean"
           },
+          "allowed_actions": {
+            "type": "array",
+            "description": "Ручные действия, разрешённые для текущего статуса события.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "reprocess",
+                "ignore",
+                "manual_review",
+                "dlq"
+              ]
+            },
+            "example": [
+              "ignore",
+              "manual_review",
+              "dlq"
+            ]
+          },
           "processing_started_at": {
             "type": [
               "string",
@@ -5807,6 +5825,24 @@
           },
           "manual_action_stalled": {
             "type": "boolean"
+          },
+          "allowed_actions": {
+            "type": "array",
+            "description": "Ручные действия, разрешённые для текущего статуса события.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "reprocess",
+                "ignore",
+                "manual_review",
+                "dlq"
+              ]
+            },
+            "example": [
+              "ignore",
+              "manual_review",
+              "dlq"
+            ]
           },
           "processing_started_at": {
             "type": [

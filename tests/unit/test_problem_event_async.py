@@ -3,7 +3,7 @@ import os
 import sys
 import threading
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -312,6 +312,80 @@ class RelayHeartbeatTest(unittest.TestCase):
 
                 self.assertEqual(observed["run_once"], 1)
                 self.assertEqual(observed["time_limit"], 1)
+
+
+ALLOWED_ACTIONS_MATRIX = {
+    "pending": ["reprocess", "ignore", "manual_review", "dlq"],
+    "retry_scheduled": ["ignore", "manual_review", "dlq"],
+    "manual_review": ["reprocess", "ignore", "dlq"],
+    "retrying": ["reprocess", "ignore", "dlq"],
+    "dlq": ["ignore", "manual_review"],
+    "ignored": ["manual_review", "dlq"],
+    "resolved": [],
+}
+
+
+class AllowedActionsTest(unittest.TestCase):
+    @staticmethod
+    def row(**extra):
+        row = {
+            "status": "pending",
+            "manual_action_status": None,
+            "processing_started_at": None,
+            "last_manual_action_at": None,
+            "processing_lease_until": None,
+        }
+        row.update(extra)
+        return row
+
+    def test_status_matrix_matches_for_both_services(self):
+        for service in ("OMS3", "OMS4"):
+            with self.subTest(service=service):
+                problem_events = import_service_modules(service, "app.problem_events")[0]
+                for status, expected in ALLOWED_ACTIONS_MATRIX.items():
+                    with self.subTest(status=status):
+                        self.assertEqual(
+                            problem_events.allowed_actions_for(self.row(status=status)),
+                            expected,
+                        )
+
+    def test_action_in_progress_blocks_all_actions(self):
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        row = self.row(
+            status="retry_scheduled",
+            manual_action_status="processing",
+            processing_started_at=now,
+        )
+        for service in ("OMS3", "OMS4"):
+            with self.subTest(service=service):
+                problem_events = import_service_modules(service, "app.problem_events")[0]
+                self.assertEqual(problem_events.allowed_actions_for(row, now), [])
+
+    def test_stalled_action_uses_manual_review_policy(self):
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        row = self.row(
+            status="retry_scheduled",
+            manual_action_status="processing",
+            processing_started_at=now - timedelta(seconds=601),
+        )
+        for service in ("OMS3", "OMS4"):
+            with self.subTest(service=service):
+                problem_events = import_service_modules(service, "app.problem_events")[0]
+                self.assertEqual(
+                    problem_events.allowed_actions_for(row, now),
+                    ["reprocess", "ignore", "dlq"],
+                )
+
+    def test_active_processing_lease_blocks_actions(self):
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        row = self.row(
+            status="retrying",
+            processing_lease_until=now + timedelta(seconds=60),
+        )
+        for service in ("OMS3", "OMS4"):
+            with self.subTest(service=service):
+                problem_events = import_service_modules(service, "app.problem_events")[0]
+                self.assertEqual(problem_events.allowed_actions_for(row, now), [])
 
 
 if __name__ == "__main__":
