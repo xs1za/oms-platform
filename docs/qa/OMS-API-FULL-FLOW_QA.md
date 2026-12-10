@@ -121,7 +121,7 @@ $adminPassword = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((ku
 
 ### 4.3. Настройка OMS5: `OMS2_SERVICE_SECRET`
 
-Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 8, создает `oms5-secret` с ключом `OMS2_SERVICE_SECRET`. На стенде, развернутом по этой инструкции, отдельная настройка не нужна.
+Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 3.8, создает `oms5-secret` с ключом `OMS2_SERVICE_SECRET`. На стенде, развернутом по этой инструкции, отдельная настройка не нужна.
 
 Если в `oms5-secret` нет ключа `OMS2_SERVICE_SECRET`, переменная окружения OMS5 пустая, поэтому `POST /internal/performers/sync` и `GET /internal/performers/by-person/{personId}` возвращают `401 service_token_required` даже с правильным секретом.
 
@@ -166,7 +166,7 @@ curl.exe -s -o NUL -w "%{http_code}\n" -H "X-Service-Token: $oms2ServiceSecret" 
 
 OMS3 читает смены для отчёта через `GET /internal/shifts` в OMS5. Endpoint защищён заголовком `X-Service-Token`, значение берётся из `OMS5_INTERNAL_SERVICE_SECRET`. Секрет должен совпадать в `oms3-secret` и `oms5-secret`.
 
-Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 8, создает `OMS5_INTERNAL_SERVICE_SECRET` в обоих Secret. На стенде, развернутом по этой инструкции, отдельная настройка не нужна. Для существующего кластера используйте `platform/docs/K8S_FULL_SETUP.md`, раздел 24.5, и скрипт `platform/scripts/ensure-oms5-internal-secret.ps1`. Блок ниже применяется только к старому стенду.
+Развертывание по `platform/docs/K8S_FULL_SETUP.md`, раздел 3.8, создает `OMS5_INTERNAL_SERVICE_SECRET` в обоих Secret. На стенде, развернутом по этой инструкции, отдельная настройка не нужна. Для существующего кластера используйте `platform/docs/K8S_FULL_SETUP.md`, раздел 4.5, и скрипт `platform/scripts/ensure-oms5-internal-secret.ps1`. Блок ниже применяется только к старому стенду.
 
 Сначала сравните существующие значения. Если они совпадают, переиспользуйте их, задайте internalB64 и декодируйте internalSecret, затем пропустите блок генерации и patch. Запускайте следующий блок только если оба секрета отсутствуют и стенд изолирован. При разных или частично отсутствующих значениях остановитесь и согласуйте исправление с владельцем стенда:
 

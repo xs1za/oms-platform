@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (-not (Test-Path -LiteralPath $EnvFile)) {
-    throw "File $EnvFile not found. Create it as described in section 4 of K8S_FULL_SETUP.md."
+    throw "File $EnvFile not found. Create it as described in section 3.2 of K8S_FULL_SETUP.md."
 }
 
 $lines = @(Get-Content -LiteralPath $EnvFile)

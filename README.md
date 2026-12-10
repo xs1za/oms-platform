@@ -77,7 +77,8 @@ Production servers включаются сознательно:
 
 ## Основные документы
 
-- `docs/K8S_FULL_SETUP.md` - локальный запуск Kubernetes/kind.
+- `docs/K8S_FULL_SETUP.md` - развёртывание, смена секретов, очистка и правила остановки Kubernetes/kind.
+- `docs/K8S_OPERATIONS.md` - повседневные операции, проверки API и сети, постоянные данные и диагностика.
 - `docs/NODE_RED_KIND_SETUP.md` - установка Node-RED и подключение к kind.
 - `docs/NODE_RED_PROBLEM_EVENTS_DASHBOARD.md` - панель problem events в Node-RED.
 - `docs/PROBLEM_EVENT_WORKERS_PRODUCTION_RUNBOOK.md` - production-развертывание workers OMS3/OMS4.

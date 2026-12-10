@@ -91,6 +91,7 @@ platform/docs/
 Содержит эксплуатационную и архитектурную документацию:
 
 - `K8S_FULL_SETUP.md`
+- `K8S_OPERATIONS.md`
 - `POSTMAN_OPENAPI_WORKFLOW.md`
 - `SWAGGER_UPDATE_GUIDE.md`
 - `API_VERSIONING_AND_REPO_COMMITS.md`
