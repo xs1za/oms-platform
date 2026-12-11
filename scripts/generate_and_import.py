@@ -861,7 +861,7 @@ def django_bootstrap(database_url: str) -> None:
     if project_dir_env:
         project_dir = Path(project_dir_env).resolve()
     elif len(BASE_DIR.parents) > 2:
-        project_dir = (BASE_DIR.parents[2] / "OMS2").resolve()
+        project_dir = (BASE_DIR.parents[1] / "OMS2").resolve()
     else:
         project_dir = Path("/app")
     if not (project_dir / "manage.py").exists():

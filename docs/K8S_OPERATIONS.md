@@ -1009,11 +1009,11 @@ kubectl -n oms scale deployment/oms2 --replicas=1
 
 ## 8. Сброс dev-контура перед QA-прогоном
 
-Перед приёмкой данных операторов и исполнителей схемы OMS1, OMS2 и OMS5 пересоздаются скриптом `platform/docs/qa/reset_dev_data.py`. Скрипт работает только с Kind-кластером (`kind` или `oms-cluster` в контексте) и namespace `oms`, требует `ALLOW_DEV_RESET=yes` и подтверждение `RESET`, не удаляет secrets, PVC, deployments и не трогает базы OMS3 и OMS4.
+Перед приёмкой данных операторов и исполнителей схемы OMS1, OMS2 и OMS5 пересоздаются скриптом `platform/scripts/reset_dev_data.py`. Скрипт работает только с Kind-кластером (`kind` или `oms-cluster` в контексте) и namespace `oms`, требует `ALLOW_DEV_RESET=yes` и подтверждение `RESET`, не удаляет secrets, PVC, deployments и не трогает базы OMS3 и OMS4.
 
 ```powershell
 $env:ALLOW_DEV_RESET="yes"
-python platform/docs/qa/reset_dev_data.py
+python platform/scripts/reset_dev_data.py
 ```
 
 Порядок импорта QA-данных после сброса описан в `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md`. Проверка public/ops API на kind-стенде и полный API-сценарий: `platform/docs/qa/API-PUBLIC-OPS-KIND_QA.md` и `platform/docs/qa/OMS-API-FULL-FLOW_QA.md`.

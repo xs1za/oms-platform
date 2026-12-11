@@ -2,17 +2,17 @@
 
 Минимальный CI-набор для шести репозиториев проекта. Проверки запускаются на pull request и push в `main`; cross-repo сборка bundles запускается по расписанию и вручную.
 
-## Workflows
+## Workflows в GitHub
 
-| Репозиторий | Файл | Проверка | Что запускается |
-| --- | --- | --- | --- |
-| `oms1-auth-service` | `.github/workflows/ci.yml` | `test` | pytest + сборка Docker |
-| `oms2-employee-service` | `.github/workflows/ci.yml` | `test` | сборка Docker + тесты Django внутри образа |
-| `oms3-report-service` | `.github/workflows/ci.yml` | `test` | pytest + сборка Docker |
-| `oms4-notification-service` | `.github/workflows/ci.yml` | `test` | pytest + сборка Docker |
-| `oms5-operations-service` | `.github/workflows/ci.yml` | `test` | pytest с сервисом PostgreSQL + сборка Docker |
-| `oms-platform` | `.github/workflows/api-contract.yml` | `unit` | валидация реестра + unit-тесты platform |
-| `oms-platform` | `.github/workflows/api-bundles.yml` | `bundles` | генерация cross-repo bundles и проверка расхождений |
+| Репозиторий                 | Файл                                 | Проверка  | Что запускается                                     |
+| --------------------------- | ------------------------------------ | --------- | --------------------------------------------------- |
+| `oms1-auth-service`         | `.github/workflows/ci.yml`           | `test`    | pytest + сборка Docker                              |
+| `oms2-employee-service`     | `.github/workflows/ci.yml`           | `test`    | сборка Docker + тесты Django внутри образа          |
+| `oms3-report-service`       | `.github/workflows/ci.yml`           | `test`    | pytest + сборка Docker                              |
+| `oms4-notification-service` | `.github/workflows/ci.yml`           | `test`    | pytest + сборка Docker                              |
+| `oms5-operations-service`   | `.github/workflows/ci.yml`           | `test`    | pytest с сервисом PostgreSQL + сборка Docker        |
+| `oms-platform`              | `.github/workflows/api-contract.yml` | `unit`    | валидация реестра + unit-тесты platform             |
+| `oms-platform`              | `.github/workflows/api-bundles.yml`  | `bundles` | генерация cross-repo bundles и проверка расхождений |
 
 `OMS2` запускает тесты в собранном образе, потому что Django GIS требует GDAL. `OMS5` поднимает эфемерный сервис `postgres:16` и запускает integration-тесты PostgreSQL через `OMS5_TEST_DATABASE_URL`.
 
@@ -47,7 +47,7 @@ python platform/scripts/validate_api_registry.py
 python -m pytest platform/tests/unit -q
 ```
 
-## Ручной запуск
+## Ручной запуск в GitHub
 
 ```powershell
 gh workflow run ci.yml --repo xs1za/oms1-auth-service

@@ -12,6 +12,9 @@
 
 ```powershell
 kubectl -n oms port-forward svc/opensearch 9200:9200
+```
+
+```powershell
 kubectl -n oms port-forward svc/opensearch-dashboards 5601:5601
 ```
 
@@ -63,14 +66,14 @@ curl.exe -s "http://localhost:9200/oms-audit-*/_mapping?pretty"
 
 Ожидаемые типы:
 
-| Поле | Тип |
-| --- | --- |
-| `audit_id`, `event_type`, `service`, `problem_event_id` | `keyword` |
+| Поле                                                                 | Тип       |
+| -------------------------------------------------------------------- | --------- |
+| `audit_id`, `event_type`, `service`, `problem_event_id`              | `keyword` |
 | `correlation_id`, `trace_id`, `action_id`, `action`, `action_status` | `keyword` |
-| `actor_id`, `actor_name`, `from_status`, `to_status`, `result` | `keyword` |
-| `schema_version` | `integer` |
-| `processing_generation` | `long` |
-| `occurred_at` | `date` |
+| `actor_id`, `actor_name`, `from_status`, `to_status`, `result`       | `keyword` |
+| `schema_version`                                                     | `integer` |
+| `processing_generation`                                              | `long`    |
+| `occurred_at`                                                        | `date`    |
 
 Проверить alias:
 
@@ -264,19 +267,19 @@ Replay в отдельный индекс для проверки:
 
 ## Диагностика
 
-| Симптом | Проверка | Действие |
-| --- | --- | --- |
-| Документы не появляются | `kubectl -n oms logs deploy/audit-consumer`, `kafka_consumergroup_lag` | Проверить consumer, Kafka и готовность |
-| Consumer завершился с `opensearch_batch_failed` | Логи consumer, доступность `:9200` | Восстановить OpenSearch; offset не сбрасывать |
-| Индекс не создается | `_cat/indices/oms-audit-*`, mapping, шаблон | Проверить шаблон, права и ошибки bulk в логах |
-| Документ не находится по полю | mapping, тип поля, регистр | Для `keyword` искать точное значение; неизвестные поля не индексируются |
-| Alias отсутствует | `_cat/aliases/oms-audit` | Добавить alias вручную или повторить init Job |
-| Кластер `yellow` | `_cat/shards`, число узлов | В dev это нормально для одного узла; проверить unassigned shards |
-| Кластер `red` | `_cluster/allocation/explain`, диск, JVM | Освободить диск, проверить primary shards, при необходимости восстановить узел |
-| ISM не удаляет индекс | `_plugins/_ism/explain`, `auto_manage`, `min_index_age` | Включить `auto_manage`, проверить расписание и время создания |
-| Bulk идет медленно | `_nodes/stats`, heap, disk, thread pool | Проверить heap и диск, не включать `refresh=true` без необходимости |
-| Dashboards пустые | index pattern, time field, alias | Проверить `oms-audit-*` и `occurred_at`, переимпортировать saved objects |
-| `401` или `403` в production | Secret, TLS, пользователь | Проверить credentials и CA, выданные platform team |
+| Симптом                                         | Проверка                                                               | Действие                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Документы не появляются                         | `kubectl -n oms logs deploy/audit-consumer`, `kafka_consumergroup_lag` | Проверить consumer, Kafka и готовность                                         |
+| Consumer завершился с `opensearch_batch_failed` | Логи consumer, доступность `:9200`                                     | Восстановить OpenSearch; offset не сбрасывать                                  |
+| Индекс не создается                             | `_cat/indices/oms-audit-*`, mapping, шаблон                            | Проверить шаблон, права и ошибки bulk в логах                                  |
+| Документ не находится по полю                   | mapping, тип поля, регистр                                             | Для `keyword` искать точное значение; неизвестные поля не индексируются        |
+| Alias отсутствует                               | `_cat/aliases/oms-audit`                                               | Добавить alias вручную или повторить init Job                                  |
+| Кластер `yellow`                                | `_cat/shards`, число узлов                                             | В dev это нормально для одного узла; проверить unassigned shards               |
+| Кластер `red`                                   | `_cluster/allocation/explain`, диск, JVM                               | Освободить диск, проверить primary shards, при необходимости восстановить узел |
+| ISM не удаляет индекс                           | `_plugins/_ism/explain`, `auto_manage`, `min_index_age`                | Включить `auto_manage`, проверить расписание и время создания                  |
+| Bulk идет медленно                              | `_nodes/stats`, heap, disk, thread pool                                | Проверить heap и диск, не включать `refresh=true` без необходимости            |
+| Dashboards пустые                               | index pattern, time field, alias                                       | Проверить `oms-audit-*` и `occurred_at`, переимпортировать saved objects       |
+| `401` или `403` в production                    | Secret, TLS, пользователь                                              | Проверить credentials и CA, выданные platform team                             |
 
 ## Метрики
 
@@ -305,8 +308,11 @@ curl.exe -s "http://localhost:9090/api/v1/rules"
 ## Обслуживание
 
 - Изменение шаблона или ISM: обновить `platform/k8s/opensearch-init.yaml`, удалить Job `opensearch-init` и применить манифест заново.
+
 - Изменение Dashboards: обновить `saved_objects.ndjson` в ConfigMap, удалить `opensearch-dashboards-init` и применить Job заново.
+
 - Изменение количества реплик индекса: задать `OPENSEARCH_INDEX_REPLICAS` в init Job. В dev `0`, в production `1`.
+
 - Перезапуск Dashboards:
 
   ```powershell

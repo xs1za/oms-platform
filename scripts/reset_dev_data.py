@@ -8,12 +8,12 @@ deployments, services и Gateway API, не трогает базы OMS3 и OMS4 
 Запуск (PowerShell или bash), из корня репозитория:
 
     $env:ALLOW_DEV_RESET="yes"
-    python platform/docs/qa/reset_dev_data.py
+    python platform/scripts/reset_dev_data.py
     # подтверждение: ввести RESET
 
 Другой namespace принимается только явным флагом:
 
-    python platform/docs/qa/reset_dev_data.py --namespace oms-qa
+    python platform/scripts/reset_dev_data.py --namespace oms-qa
 
 Манифест Kafka применяется в namespace сброса: строки `namespace: oms` в
 `platform/k8s/kafka-dev.yaml` заменяются на целевой namespace, bootstrap Kafka
@@ -21,6 +21,11 @@ deployments, services и Gateway API, не трогает базы OMS3 и OMS4 
 
 Если шаг сброса завершается ошибкой или прерывается, сервисы, уже
 остановленные скриптом, получают replicas, которые были до сброса.
+
+Если том Kafka лежит на файловой системе без переименования открытых каталогов
+(9p/virtiofs), брокер падает при удалении topic-а. Скрипт замечает это,
+останавливает Kafka, удаляет каталоги topic-ов отдельным pod-ом и поднимает
+брокер снова.
 
 Переменные окружения:
 
@@ -30,15 +35,17 @@ deployments, services и Gateway API, не трогает базы OMS3 и OMS4 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 
-PLATFORM_DIR = Path(__file__).resolve().parents[2]
+PLATFORM_DIR = Path(__file__).resolve().parents[1]
 KAFKA_MANIFEST = PLATFORM_DIR / "k8s" / "kafka-dev.yaml"
 
 DEFAULT_NAMESPACE = "oms"
@@ -91,6 +98,13 @@ KAFKA_STATEFULSET = "kafka"
 KAFKA_SERVICE = "kafka"
 KAFKA_PORT = 9092
 KAFKA_BIN = "/opt/kafka/bin"
+# На 9p/virtiofs брокер не может переименовать каталог партиции при удалении
+# topic-а и завершается. Для этого случая каталоги удаляются отдельным pod-ом
+# при остановленном брокере.
+KAFKA_REPAIR_POD = "kafka-storage-repair"
+KAFKA_TOPIC_DELETE_TIMEOUT = 90.0
+KAFKA_UNHEALTHY_REPAIR_DELAY = 8.0
+KAFKA_MAX_REPAIRS = 3
 
 READY_PATHS = {
     "oms1": ["/health/ready/"],
@@ -349,31 +363,76 @@ def clean_schema(namespace: str, database: dict) -> None:
     )
 
 
+def request_topic_delete(namespace: str, topic: str) -> bool:
+    result = kafka_exec(
+        namespace,
+        f"{KAFKA_BIN}/kafka-topics.sh",
+        "--bootstrap-server",
+        kafka_bootstrap(namespace),
+        "--delete",
+        "--if-exists",
+        "--topic",
+        topic,
+        check=False,
+    )
+    return result.returncode == 0
+
+
 def delete_topics(namespace: str) -> None:
+    requested = {}
     for topic in TOPICS:
         log(f"  topic {topic}: удаляется")
-        kafka_exec(
-            namespace,
-            f"{KAFKA_BIN}/kafka-topics.sh",
-            "--bootstrap-server",
-            kafka_bootstrap(namespace),
-            "--delete",
-            "--if-exists",
-            "--topic",
-            topic,
-            check=False,
-        )
+        requested[topic] = request_topic_delete(namespace, topic)
     # Удаление topic-ов асинхронное: пока оно не завершилось, Kafka не даёт
     # удалить consumer group, у которой остались offset-ы по этим topic-ам.
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + KAFKA_TOPIC_DELETE_TIMEOUT
+    unhealthy_since: float | None = None
+    repairs = 0
     while time.monotonic() < deadline:
-        present = list_topics(namespace)
-        leftover = [topic for topic in TOPICS if topic in present]
-        if not leftover:
-            log("  topic-и удалены")
-            return
+        if kafka_pod_ready(namespace):
+            unhealthy_since = None
+            try:
+                present = list_topics(namespace)
+            except ResetError:
+                present = None
+            if present is not None:
+                leftover = [topic for topic in TOPICS if topic in present]
+                if not leftover:
+                    log("  topic-и удалены")
+                    return
+        else:
+            unhealthy_since = unhealthy_since or time.monotonic()
+            if (
+                repairs < KAFKA_MAX_REPAIRS
+                and time.monotonic() - unhealthy_since >= KAFKA_UNHEALTHY_REPAIR_DELAY
+            ):
+                repairs += 1
+                log(
+                    "  Kafka перезапускается после удаления topic-ов: "
+                    f"очистка каталогов ({repairs}/{KAFKA_MAX_REPAIRS})"
+                )
+                repair_kafka_storage(namespace)
+                unhealthy_since = None
+                deadline = max(deadline, time.monotonic() + 60)
+                # Команда удаления могла не дойти до metadata, если брокер уже
+                # падал. Повторяем её после очистки каталогов.
+                for topic, ok in requested.items():
+                    if not ok:
+                        requested[topic] = request_topic_delete(namespace, topic)
         time.sleep(2)
-    raise ResetError("topic-и не удалены: " + ", ".join(leftover))
+
+    if not kafka_pod_ready(namespace):
+        raise ResetError("Kafka не удалила topic-и и не поднялась после очистки каталогов")
+    try:
+        present = list_topics(namespace)
+    except ResetError:
+        raise ResetError(
+            "Kafka не отвечает после очистки каталогов: topic-и не проверены"
+        ) from None
+    leftover = [topic for topic in TOPICS if topic in present]
+    if leftover:
+        raise ResetError("topic-и не удалены: " + ", ".join(leftover))
+    log("  topic-и удалены")
 
 
 def delete_consumer_groups(namespace: str) -> None:
@@ -410,6 +469,185 @@ def verify_consumer_groups_absent(namespace: str) -> None:
             "consumer groups не удалены: " + ", ".join(leftover)
         )
     log("  consumer groups отсутствуют")
+
+
+def kafka_pod_ready(namespace: str) -> bool:
+    result = kubectl(
+        namespace,
+        "get",
+        "pods",
+        "-l",
+        f"app={KAFKA_STATEFULSET}",
+        "-o",
+        "jsonpath={.items[*].status.conditions[?(@.type=='Ready')].status}",
+        check=False,
+    )
+    if result.returncode != 0:
+        return False
+    statuses = result.stdout.split()
+    return bool(statuses) and all(status == "True" for status in statuses)
+
+
+def wait_kafka_ready(namespace: str, timeout: float = 180.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if kafka_pod_ready(namespace):
+            return
+        time.sleep(2)
+    raise ResetError(f"Kafka не готова за {int(timeout)} секунд")
+
+
+def statefulset_replicas(namespace: str, name: str = KAFKA_STATEFULSET) -> int:
+    result = kubectl(
+        namespace,
+        "get",
+        f"statefulset/{name}",
+        "-o",
+        "jsonpath={.spec.replicas}",
+        check=False,
+    )
+    value = result.stdout.strip()
+    if not value:
+        return 1
+    try:
+        return int(value)
+    except ValueError:
+        return 1
+
+
+def wait_kafka_pod_gone(namespace: str, timeout: float = 180.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = kubectl(
+            namespace,
+            "get",
+            "pods",
+            "-l",
+            f"app={KAFKA_STATEFULSET}",
+            "--no-headers",
+            check=False,
+        )
+        if result.returncode == 0 and not result.stdout.strip():
+            return
+        time.sleep(2)
+    raise ResetError(f"под Kafka не завершился за {int(timeout)} секунд")
+
+
+def kafka_storage(namespace: str) -> tuple[str, str, int]:
+    """PVC, образ брокера и fsGroup для pod-а очистки каталогов."""
+    result = kubectl(
+        namespace,
+        "get",
+        f"statefulset/{KAFKA_STATEFULSET}",
+        "-o",
+        "json",
+    )
+    spec = json.loads(result.stdout)["spec"]
+    pod_spec = spec["template"]["spec"]
+    image = pod_spec["containers"][0]["image"]
+    templates = spec.get("volumeClaimTemplates") or []
+    if templates:
+        pvc = f"{templates[0]['metadata']['name']}-{KAFKA_STATEFULSET}-0"
+    else:
+        pvc = next(
+            (
+                volume["persistentVolumeClaim"]["claimName"]
+                for volume in pod_spec.get("volumes", [])
+                if "persistentVolumeClaim" in volume
+            ),
+            None,
+        )
+        if not pvc:
+            raise ResetError("у Kafka не найден PVC: очистка каталогов topic-ов невозможна")
+    fs_group = int((pod_spec.get("securityContext") or {}).get("fsGroup") or 1000)
+    return pvc, image, fs_group
+
+
+def wait_kafka_repair_pod(namespace: str, timeout: float = 180.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = kubectl(
+            namespace,
+            "get",
+            "pod",
+            KAFKA_REPAIR_POD,
+            "-o",
+            "jsonpath={.status.phase}",
+            check=False,
+        )
+        phase = result.stdout.strip()
+        if phase == "Succeeded":
+            return
+        if phase == "Failed":
+            logs = kubectl(namespace, "logs", KAFKA_REPAIR_POD, check=False).stdout.strip()
+            raise ResetError(
+                f"очистка каталогов Kafka завершилась фазой {phase}: {logs}"
+            )
+        time.sleep(2)
+    raise ResetError(f"очистка каталогов Kafka не завершилась за {int(timeout)} секунд")
+
+
+def repair_kafka_storage(namespace: str) -> None:
+    """Удаляет каталоги topic-ов при остановленном брокере.
+
+    Нужен, когда файловая система тома не поддерживает переименование
+    открытого каталога (9p/virtiofs): Kafka падает при удалении topic-а и
+    не может убрать stray-каталоги при следующем старте.
+    """
+    pvc, image, fs_group = kafka_storage(namespace)
+    replicas = statefulset_replicas(namespace)
+    log(f"  Kafka: остановка брокера, очистка каталогов в {pvc}")
+    try:
+        kubectl(namespace, "scale", f"statefulset/{KAFKA_STATEFULSET}", "--replicas=0")
+        wait_kafka_pod_gone(namespace)
+
+        script = "\n".join(
+            ["set -e", "cd /data"]
+            + [f'rm -rf "/data/{topic}"-*' for topic in TOPICS]
+            + ["echo каталоги topic-ов удалены"]
+        )
+        manifest = f"""apiVersion: v1
+kind: Pod
+metadata:
+  name: {KAFKA_REPAIR_POD}
+  namespace: {namespace}
+spec:
+  restartPolicy: Never
+  securityContext:
+    fsGroup: {fs_group}
+  containers:
+    - name: repair
+      image: {image}
+      command:
+        - sh
+        - -c
+        - |
+{textwrap.indent(script, ' ' * 10)}
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: {pvc}
+"""
+        try:
+            run_kubectl(["apply", "-n", namespace, "-f", "-"], stdin_text=manifest)
+            wait_kafka_repair_pod(namespace)
+            output = kubectl(namespace, "logs", KAFKA_REPAIR_POD, check=False).stdout.strip()
+            if output:
+                log(f"  Kafka: {output}")
+        finally:
+            kubectl(namespace, "delete", "pod", KAFKA_REPAIR_POD, "--ignore-not-found", check=False)
+    finally:
+        kubectl(
+            namespace,
+            "scale",
+            f"statefulset/{KAFKA_STATEFULSET}",
+            f"--replicas={replicas}",
+        )
+    wait_kafka_ready(namespace)
+    log("  Kafka: брокер запущен после очистки каталогов")
 
 
 def recreate_topics(namespace: str) -> None:
