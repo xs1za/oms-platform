@@ -462,7 +462,7 @@ docker run -d --rm `
 http://localhost:8088/
 ```
 
-Для ops bundle используйте второй контейнер на порту `8089` и файл `openapi_oms_ops.json`. Текущая CORS-политика разрешает `Try it out` только для public API с origin `http://localhost:8088`; ops UI на `8089` предназначен для просмотра схемы. Подробности и troubleshooting: `platform/docs/SWAGGER_UPDATE_GUIDE.md`.
+Для ops bundle используйте второй контейнер на порту `8089` и файл `openapi_oms_ops.json`. CORS-политика `oms-web-cors` покрывает public и ops routes, поэтому `Try it out` работает в обоих UI. Подробности и troubleshooting: `platform/docs/SWAGGER_UPDATE_GUIDE.md`.
 
 Для этого контейнера не используется `/docs`. URL `/docs` относится только к встроенной документации FastAPI-сервисов, если конкретный сервис запущен напрямую или через `kubectl port-forward`.
 

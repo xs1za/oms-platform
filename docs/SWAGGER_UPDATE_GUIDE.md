@@ -4,7 +4,7 @@
 
 ## Какой вариант выбрать
 
-Swagger UI можно запустить двумя способами: Docker-контейнером на хосте или Deployment в kind. Public UI открывается на `http://localhost:8088`, ops UI — на `http://localhost:8089`. Для public действует CORS-политика `oms-web-cors`.
+Swagger UI можно запустить двумя способами: Docker-контейнером на хосте или Deployment в kind. Public UI открывается на `http://localhost:8088`, ops UI — на `http://localhost:8089`. CORS для обоих UI задаёт политика `oms-web-cors`.
 
 | Критерий                | Docker                                                                          | kind                                              |
 | ----------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- |
@@ -47,6 +47,7 @@ docker run -d --name oms-swagger-ui-public --restart unless-stopped `
   -p 8088:8080 `
   -e SWAGGER_JSON=/spec/platform/contracts/openapi_oms_public.json `
   -v "D:\ProjectsDocker\extrawork:/spec" `
+  -v "D:\ProjectsDocker\extrawork\platform\docker\swagger-ui\public-default.conf.template:/etc/nginx/templates/default.conf.template:ro" `
   swaggerapi/swagger-ui:v5.17.14
 ```
 
@@ -58,10 +59,18 @@ docker run -d --name oms-swagger-ui-ops --restart unless-stopped `
   -p 8089:8080 `
   -e SWAGGER_JSON=/spec/platform/contracts/openapi_oms_ops.json `
   -v "D:\ProjectsDocker\extrawork:/spec" `
+  -v "D:\ProjectsDocker\extrawork\platform\docker\swagger-ui\ops-default.conf.template:/etc/nginx/templates/default.conf.template:ro" `
   swaggerapi/swagger-ui:v5.17.14
 ```
 
-Public открывать на `http://localhost:8088/`, ops — на `http://localhost:8089/`.
+Public открывать на `http://localhost:8088/`, ops — на `http://localhost:8089/`. Если в `hosts` есть записи `127.0.0.1 api.oms.test` и `127.0.0.1 ops.oms.test` (раздел 3.11 в `K8S_FULL_SETUP.md`), доступны алиасы: public UI — `http://ops.oms.test:8088/`, ops UI — `http://api.oms.test:8089/`.
+
+Каждый контейнер принимает только свои `Host`:
+
+- public: `localhost`, `127.0.0.1`, `ops.oms.test`; `http://api.oms.test:8088/` возвращает `404`;
+- ops: `localhost`, `127.0.0.1`, `api.oms.test`; `http://ops.oms.test:8089/` возвращает `404`.
+
+Закрытые адреса не входят в `allowOrigins`. Они возвращают `404` на уровне страницы, а не только блокируются CORS: иначе UI открывался бы, а `Try it out` падал с `NetworkError`.
 
 Проверить, что контейнеры запущены и порты слушаются:
 
@@ -69,9 +78,13 @@ Public открывать на `http://localhost:8088/`, ops — на `http://lo
 docker ps --filter "name=oms-swagger-ui"
 curl.exe -I http://localhost:8088/
 curl.exe -I http://localhost:8089/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test:8088/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test:8089/
+curl.exe -s -o NUL -w "%{http_code}`n" http://api.oms.test:8088/
+curl.exe -s -o NUL -w "%{http_code}`n" http://ops.oms.test:8089/
 ```
 
-Ожидаемо: статус `Up`, проброс `0.0.0.0:8088->8080/tcp` и `0.0.0.0:8089->8080/tcp`, ответ `HTTP/1.1 200 OK`.
+Ожидаемо: статус `Up`, проброс `0.0.0.0:8088->8080/tcp` и `0.0.0.0:8089->8080/tcp`, ответ `HTTP/1.1 200 OK` для обоих UI и для алиасов `ops.oms.test:8088` и `api.oms.test:8089`. Адреса `api.oms.test:8088` и `ops.oms.test:8089` должны вернуть `404`.
 
 Если страница не открылась:
 
@@ -81,11 +94,11 @@ docker logs oms-swagger-ui-ops
 Get-NetTCPConnection -LocalPort 8088,8089 -State Listen
 ```
 
-Частые причины: контейнер завершился (`docker logs`), порт `8088` или `8089` занят (в том числе `kubectl port-forward` из kind-варианта), Docker Desktop не запущен, в `-v` указан не тот каталог или диск `D:` не подключен к Docker Desktop. При неверном mount страница откроется, но спецификация не загрузится: проверить `curl.exe -I http://localhost:8088/openapi_oms_public.json` и `curl.exe -I http://localhost:8089/openapi_oms_ops.json`.
+Частые причины: контейнер завершился (`docker logs`), порт `8088` или `8089` занят (в том числе `kubectl port-forward` из kind-варианта), Docker Desktop не запущен, в `-v` указан не тот каталог или диск `D:` не подключен к Docker Desktop. При неверном mount спецификации страница откроется, но схема не загрузится: проверить `curl.exe -I http://localhost:8088/openapi_oms_public.json` и `curl.exe -I http://localhost:8089/openapi_oms_ops.json`. Если контейнер не стартует после добавления mount с шаблоном nginx, проверьте, что файл `platform/docker/swagger-ui/*-default.conf.template` существует и смонтирован как файл, а не как каталог.
 
 Важно: Docker-образ `swaggerapi/swagger-ui` открывается в корне `/`. URL вида `http://localhost:8088/docs` для этого контейнера не используется. `/docs` - это URL встроенной документации FastAPI-сервиса, если конкретный сервис запущен напрямую.
 
-Текущая CORS-политика разрешает `Try it out` с origin `http://localhost:8088` только для public routes. Ops UI на `8089` показывает схему, но `Try it out` будет заблокирован, пока в `platform/k8s/gateway/securitypolicy-cors.yaml` не добавлены origin `http://localhost:8089` и `targetRefs` для `oms-ops`.
+CORS-политика `oms-web-cors` покрывает public anonymous routes и ops routes. `Try it out` работает для public UI на `http://localhost:8088` и для ops UI на `http://localhost:8089`. Алиасы `http://ops.oms.test:8088` (public) и `http://api.oms.test:8089` (ops) тоже входят в `allowOrigins`.
 
 ## Обновление Swagger UI после изменения OpenAPI
 
@@ -254,7 +267,7 @@ Port-forward работает, пока открыт терминал. Посл�
 http://localhost:8088
 ```
 
-Если порт `8088` занят Docker-вариантом, остановите контейнер `oms-swagger-ui-public`. Другой хост-порт или hostname потребует добавить новый origin в `securitypolicy-jwt.yaml` и `securitypolicy-cors.yaml`. По умолчанию разрешены `http://localhost:8088`, `http://127.0.0.1:8088` и `http://ops.oms.test:8088`.
+Если порт `8088` занят Docker-вариантом, остановите контейнер `oms-swagger-ui-public`. Другой хост-порт или hostname потребует добавить новый origin в `securitypolicy-jwt.yaml` и `securitypolicy-cors.yaml`. По умолчанию разрешены `http://localhost:8088`, `http://127.0.0.1:8088`, `http://ops.oms.test:8088`, `http://localhost:8089`, `http://127.0.0.1:8089` и `http://api.oms.test:8089`.
 
 ## Проверка токена OMS1
 
@@ -306,7 +319,7 @@ Envoy Gateway разрешает только одну `SecurityPolicy` на о�
 Unable to target HTTPRoute oms-api, another SecurityPolicy has already attached to it
 ```
 
-Тогда preflight защищённых маршрутов уходит в JWT-фильтр и получает `401 Jwt is missing` без CORS headers. В текущих манифестах JWT и CORS для `oms-api` описаны в `securitypolicy-jwt.yaml`, а `securitypolicy-cors.yaml` покрывает только `oms-api-anonymous`.
+Тогда preflight защищённых маршрутов уходит в JWT-фильтр и получает `401 Jwt is missing` без CORS headers. В текущих манифестах JWT и CORS для `oms-api` описаны в `securitypolicy-jwt.yaml`, а `securitypolicy-cors.yaml` покрывает `oms-api-anonymous` и `oms-ops`.
 
 Проверьте статус политик:
 
@@ -336,7 +349,16 @@ curl.exe -i -X OPTIONS -H "Origin: http://localhost:8088" `
 
 Ожидаемо: `access-control-allow-headers` содержит `X-Service-Token`. Если заголовка нет, добавьте его в `allowHeaders` обеих `SecurityPolicy` и примените манифесты.
 
-Ops UI на `http://localhost:8089` по умолчанию не получит CORS: ни одна политика не нацелена на `oms-ops`. Чтобы включить `Try it out` для ops, добавьте `oms-ops` в `targetRefs` и `http://localhost:8089` в `allowOrigins`.
+Ops UI на `http://localhost:8089` покрыт политикой `oms-web-cors`: `oms-ops` указан в `targetRefs`, а `http://localhost:8089`, `http://127.0.0.1:8089` и `http://api.oms.test:8089` — в `allowOrigins`. Проверка preflight:
+
+```powershell
+curl.exe -i -X OPTIONS -H "Origin: http://localhost:8089" `
+  -H "Access-Control-Request-Method: GET" `
+  -H "Access-Control-Request-Headers: authorization,accept" `
+  http://ops.oms.test/v1/users/1
+```
+
+Ожидаемо: `200 OK` и `access-control-allow-origin: http://localhost:8089`.
 
 CORS для защищённых и анонимных маршрутов разделён по двум файлам. Примените оба:
 
