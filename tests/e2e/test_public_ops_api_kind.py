@@ -62,6 +62,10 @@ def access_token() -> str:
     password = os.getenv("OMS_API_E2E_PASSWORD")
     if not username or not password:
         pytest.skip("set OMS_API_E2E_USERNAME and OMS_API_E2E_PASSWORD")
+    return token_for(username, password)
+
+
+def token_for(username: str, password: str) -> str:
     status, payload = request(
         "api.oms.test",
         "/v1/auth/token",
@@ -81,11 +85,7 @@ def test_public_health_is_not_gateway_404():
 
 
 def test_public_and_ops_hosts_are_separated():
-    ops_status, _ = request(
-        "api.oms.test",
-        "/v1/reports/problem-events",
-        headers={"X-Operational-Role": "operations"},
-    )
+    ops_status, _ = request("api.oms.test", "/v1/reports/problem-events")
     api_status, _ = request("ops.oms.test", "/v1/people")
     assert ops_status == 404
     assert api_status == 404
@@ -113,11 +113,42 @@ def test_anonymous_public_routes_reach_backend():
     assert status in {400, 401, 422}
 
 
-def test_ops_problem_events_route_reaches_oms3_and_oms4():
+def test_ops_problem_events_require_jwt():
     oms3_status, _ = request("ops.oms.test", "/v1/reports/problem-events")
     oms4_status, _ = request("ops.oms.test", "/v1/notifications/problem-events")
+    assert oms3_status == 401
+    assert oms4_status == 401
+
+
+def test_ops_problem_events_accept_operator_jwt():
+    token = access_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    oms3_status, oms3_payload = request("ops.oms.test", "/v1/reports/problem-events", headers=headers)
+    oms4_status, oms4_payload = request("ops.oms.test", "/v1/notifications/problem-events", headers=headers)
+    assert oms3_status == 200, oms3_payload
+    assert oms4_status == 200, oms4_payload
+
+
+def test_ops_problem_events_reject_user_without_operator_role():
+    username = os.getenv("OMS_API_E2E_NON_OPERATOR_USERNAME")
+    password = os.getenv("OMS_API_E2E_NON_OPERATOR_PASSWORD")
+    if not username or not password:
+        pytest.skip("set OMS_API_E2E_NON_OPERATOR_USERNAME and OMS_API_E2E_NON_OPERATOR_PASSWORD")
+    token = token_for(username, password)
+    headers = {"Authorization": f"Bearer {token}"}
+    oms3_status, _ = request("ops.oms.test", "/v1/reports/problem-events", headers=headers)
+    oms4_status, _ = request("ops.oms.test", "/v1/notifications/problem-events", headers=headers)
     assert oms3_status == 403
     assert oms4_status == 403
+
+
+def test_local_header_is_not_accepted_in_jwt_mode():
+    status, _ = request(
+        "ops.oms.test",
+        "/v1/reports/problem-events",
+        headers={"X-Operational-Role": "operations"},
+    )
+    assert status == 401
 
 
 def test_protected_public_route_rejects_missing_jwt():

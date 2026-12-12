@@ -71,6 +71,13 @@ class PostmanGenerationTest(unittest.TestCase):
         performer = next(request for name, request in requests.items() if "by person_id" in name.lower())
         self.assertIn({"key": "X-Service-Token", "value": "{{oms2_service_secret}}"}, performer["header"])
 
+    def test_public_collection_shift_history_sends_bearer(self):
+        collection = json.loads(QA_COLLECTIONS[0].read_text(encoding="utf-8"))
+        request = next(item["request"] for item in walk(collection["item"]) if item["name"] == "oms5GetShiftHistory")
+        headers = {header["key"].lower(): header["value"] for header in request["header"]}
+        self.assertEqual(headers.get("authorization"), "Bearer {{access_token}}")
+        self.assertNotIn("x-service-token", headers)
+
     def test_service_token_request_uses_collection_variable(self):
         generator = load_generator()
         openapi = json.loads(OPENAPI.read_text(encoding="utf-8"))

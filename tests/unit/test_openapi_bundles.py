@@ -27,6 +27,12 @@ class OpenApiBundleTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_public_bundle_shift_history_requires_bearer(self):
+        bundle = json.loads((ROOT / "platform" / "contracts" / "openapi_oms_public.json").read_text(encoding="utf-8"))
+        operation = bundle["paths"]["/v1/shifts/{shiftId}/history"]["get"]
+        self.assertEqual(operation["security"], [{"bearerAuth": []}])
+        self.assertIn("401", operation["responses"])
+
     def write_spec(self, path: Path, paths: dict):
         payload = {
             "openapi": "3.1.0",
