@@ -24,7 +24,7 @@
 - Для панели нужен модуль Dashboard 2.0 `@flowfuse/node-red-dashboard@1.36.0`; команда установки ниже.
 - Контейнер Node-RED подключен к сети kind и видит NodePort Gateway на IP узла kind, порт `30080`.
 - OMS3 и OMS4 работают с контрактом 3.0.0, problem event workers запущены.
-- Известны базовый URL Gateway и заголовок роли `X-Operational-Role: operations`.
+- Известны базовый URL Gateway и способ авторизации: Bearer JWT оператора на стенде, `X-Operational-Role: operations` только в локальном режиме `local_header`.
 
 RabbitMQ broker, RabbitMQ credentials и RabbitMQ flow для консоли не нужны. Файл `platform/k8s/node_red/Node-RED_flow_RabbitMQ_OMS.json` остается отдельным демо и в предусловия консоли не входит.
 
@@ -109,9 +109,11 @@ POST /v1/reports/problem-events/{id}/dlq
 
 ```text
 Host: ops.oms.test
-X-Operational-Role: operations
+Authorization: Bearer <access_token>
 Accept: application/json
 ```
+
+`X-Operational-Role: operations` добавляется вместо `Authorization` только при `OPS_AUTH_MODE=local_header` и `APP_ENV=local`.
 
 Для действий добавляется `Content-Type: application/json`.
 
@@ -464,7 +466,8 @@ Polling заменяет задержку 3 секунды. Узла `ops-delay-
 | ------------------------- | ------------------------- | --------------------------------------- |
 | `OMS_BASE_URL`            | `http://172.18.0.2:30080` | базовый URL Gateway                     |
 | `OMS_INGRESS_HOST`        | `ops.oms.test`            | заголовок `Host` для Ops API            |
-| `OPS_AUTH_MODE`           | `local_header` в Dev/Kind | `local_header` разрешён только локально |
+| `OPS_AUTH_MODE`           | `oms1_jwt` в Dev/Kind     | `local_header` разрешён только локально |
+| `OMS_ACCESS_TOKEN`        | не задан                  | Bearer JWT для ops API при `oms1_jwt`    |
 | `OPS_TIMEZONE`            | `Europe/Moscow`           | timezone дат                            |
 | `OPS_POLL_FAST_MS`        | 2000                      | интервал опроса в первые 60 секунд      |
 | `OPS_POLL_SLOW_MS`        | 10000                     | интервал опроса после 60 секунд         |

@@ -260,7 +260,7 @@ kubectl -n oms exec deploy/oms5-postgres -- psql -U oms5 -d oms5 -c "select funn
 | OPS-17 | `auto-close-unfilled` закрывает все подходящие смены `A20_SOURCING`, а не одну выбранную | Запускать только на изолированном наборе данных после проверки кандидатов |
 | Идемпотентность RPT-04 | OMS3 возвращает существующую задачу по тому же `Idempotency-Key`, но не сравнивает тело запроса | Не ожидать `409` при повторном ключе с другим body; отличие от OMS2 зафиксировать в S9 |
 | OPS-09 без `person_id` | Запрос отклоняется Pydantic до обработчика, поэтому ответ имеет стандартную форму `422`, а не `detail.code=validation_error` | Сверять `type=missing`, `loc=["body","person_id"]`, `msg=Field required` |
-| `X-Operational-Role` | Заголовок работает только в локальном режиме `local_header`, на стенде ops API использует Bearer оператора | Не отправлять заголовок; ожидать `401` без Bearer и `403 operator_role_required` без роли |
+| `X-Operational-Role` | Заголовок работает только при `OPS_AUTH_MODE=local_header` и `APP_ENV=local`; стенд использует `oms1_jwt`, ops API требует Bearer оператора | Не отправлять заголовок на стенде; ожидать `401` без Bearer и `403` без роли оператора. В локальных тестах заголовок остаётся допустимым |
 | Health probes | Публичный API host не обслуживает `/omsN/health`; health routes опубликованы только на `ops.oms.test` | Выполнять health-проверки через `ops.oms.test/omsN/health*` |
 
 Старый baseline `3.0.0` и коллекция `postman_oms_microservices_collection.json` относятся к прежнему единому API. Текущий прогон использует public/ops контракты и маршруты из разделов 2 и 9; legacy-пути и поля из baseline не проверяются.
@@ -325,7 +325,7 @@ kubectl -n oms exec deploy/oms5-postgres -- psql -U oms5 -d oms5 -c "select funn
 
 ### 6.3. Заголовки и идемпотентность
 
-- Защищённые public и ops запросы используют Bearer JWT из `access_token`. `AUTH-04`, `OPS-11` и `OPS-13..16` не требуют Bearer.
+- Защищённые public и ops запросы используют Bearer JWT из `access_token`. `AUTH-04` и `OPS-13..16` не требуют Bearer.
 - `oms5GetPerformer` удалён из public API по `INFRA-SEC-0002`. Публичного маршрута `GET /v1/performers/{performerId}` нет: Gateway возвращает `404`. `service_token` в коллекциях остаётся сырым `OMS2_SERVICE_SECRET` для внутренних вызовов.
 - OMS5 `/internal/performers/sync` и `/internal/performers/by-person` требуют сырой `OMS2_SERVICE_SECRET`. `/internal/shifts` и `/internal/shifts/auto-close-unfilled` требуют `OMS5_INTERNAL_SERVICE_SECRET`.
 - Ops problem events используют Bearer оператора. Не отправляйте `X-Operational-Role`: это локальный режим, не текущий контракт.
@@ -800,7 +800,7 @@ oms2CreatePerson
   "gender": "M",
   "contacts": [
     {"type": "phone", "value": "+79161234567", "is_primary": true},
-    {"type": "email", "value": "qa.flow@example.test", "is_primary": true}
+    {"type": "email", "value": "qa.flow@example.com", "is_primary": true}
   ]
 }
 ```
@@ -1408,7 +1408,7 @@ POST http://127.0.0.1:8005/internal/performers/sync (direct, port-forward)
 {
   "person_id": "{{person_id_manual_sync}}",
   "display_name": "QA Ready Performer",
-  "email": "ready@example.test",
+  "email": "ready@example.com",
   "phone": "+79160000000",
   "status": "active",
   "engagement_type": "self_employed",
@@ -1473,9 +1473,9 @@ oms5TransitionShift
 oms5GetShiftHistory
 ```
 
-`OPS-11` для `shift_id_main`. Ожидается `200` и массив переходов в порядке выполнения. Проверьте `from_status`, `to_status`, `transition_code`, `reason`, `actor_user_id`, `correlation_id`.
+`OPS-11` для `shift_id_main` с Bearer-токеном оператора. Ожидается `200` и массив переходов в порядке выполнения. Проверьте `from_status`, `to_status`, `transition_code`, `reason`, `actor_user_id`, `correlation_id`.
 
-Негативные проверки: неизвестный `shiftId` → `404`; без токена запрос выполняется (endpoint без авторизации).
+Негативные проверки: без токена → `401`; неизвестный `shiftId` с токеном → `404`.
 
 ### S7. OMS5: предложения и first accepted wins
 
@@ -2130,9 +2130,11 @@ oms4SendEmailNotification
 
 #### Положительный сценарий
 
+Валидатор OMS4 использует `EmailStr` и отклоняет special-use домены (`example.test`, `.invalid`, `.localhost`) с `422`. Для проверки используйте `example.com`.
+
 ```json
 {
-  "to": "qa.flow@example.test",
+  "to": "qa.flow@example.com",
   "subject": "OMS QA full flow",
   "body": "Email from QA full flow scenario."
 }
@@ -2144,7 +2146,7 @@ oms4SendEmailNotification
 {
   "notification_id": "<uuid>",
   "channel": "email",
-  "to": "qa.flow@example.test",
+  "to": "qa.flow@example.com",
   "status": "queued",
   "created_at": "<timestamp>"
 }
@@ -2411,7 +2413,7 @@ Public-маршруты вызываются через `api_base_url`, ops-ма
 | OPS-08 | Public | `oms5CreateShift` — `POST /v1/shifts` | `201`, `A00_DRAFT` | `401`; `403 organization_scope_violation`; `404 client_not_found`; `422 invalid_client_type`; `422`; `409 reporting_period_closed` |
 | OPS-09 | Direct | `POST /internal/performers/sync` | `200`, проекция | `401 service_token_required`; `422` person/version; поле `employee_id` игнорируется |
 | OPS-10 | Public | `oms5TransitionShift` — `POST /v1/shifts/{shiftId}/transition` | `200`, shift и history | `401`; `403 operator_role_required`; `404`; `409 invalid_shift_transition`; `422` close_reason |
-| OPS-11 | Public | `oms5GetShiftHistory` — `GET /v1/shifts/{shiftId}/history` | `200`, массив | `404`; Bearer не требуется |
+| OPS-11 | Public | `oms5GetShiftHistory` - `GET /v1/shifts/{shiftId}/history` | `200`, массив | `401` без Bearer; `404` |
 | OPS-12 | Public | `oms5CreateOfferCampaign` — `POST /v1/shifts/{shiftId}/offer-campaigns` | `200`, campaign и offers | `401`; `403`; `404`; `409 shift_not_sourcing`; `409 performer_not_ready`; `409 performer_inactive`; `409 performer_merged`; `409 self_assignment_not_allowed`; `422`; расхождение `public_url` из раздела 5 |
 | OPS-13 | Public | `oms5GetShiftOffer` — `GET /v1/shift-offers/{token}` | `200`, `available=true` | `404 offer_token_not_found`; `available=false` с `reason` |
 | OPS-14 | Public | `oms5MarkShiftOfferViewed` — `POST /v1/shift-offers/{token}/viewed` | `200`, `logged` | `404`; повтор логирует ещё один просмотр |

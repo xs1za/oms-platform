@@ -2345,6 +2345,11 @@
       "get": {
         "operationId": "oms5GetShiftHistory",
         "summary": "OMS5 get shift status history",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "shiftId",
@@ -2373,6 +2378,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -2383,7 +2391,7 @@
         "x-oms-owner": "OMS5",
         "x-oms-api-family": "scheduling",
         "x-oms-plane": "public",
-        "x-auth-mode": "anonymous"
+        "x-auth-mode": "user_jwt"
       }
     },
     "/v1/shifts/{shiftId}/offer-campaigns": {

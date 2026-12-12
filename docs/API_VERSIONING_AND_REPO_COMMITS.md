@@ -205,7 +205,7 @@ Kafka events в `platform/contracts` и service docs трактуются как
 - после неуспешной попытки через `1h` событие переводится в `manual_review`;
 - бизнес-ошибки, например `store_not_found`, переводятся в `pending`;
 - ошибки контракта, например неподдерживаемый `schema_version`, переводятся в `dlq`;
-- операционный доступ к problem events предоставляется через admin endpoints с заголовком `X-Operational-Role: operations`.
+- операционный доступ к problem events предоставляется через admin endpoints; на стендах используется Bearer JWT с ролью `manager`, `supervisor` или `administrator`, `X-Operational-Role: operations` допускается только при `APP_ENV=local` и `OPS_AUTH_MODE=local_header`.
 
 RabbitMQ topology для problem events:
 

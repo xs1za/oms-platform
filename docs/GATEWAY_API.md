@@ -10,7 +10,7 @@ Gateway API — стандартный механизм маршрутизаци
 | ----------------------------------------------- | -------------------------------------------------------- |
 | `platform/k8s/gateway/gateway.yaml`             | `GatewayClass`, `EnvoyProxy` (NodePort 30080), `Gateway` |
 | `platform/k8s/gateway/httproutes.yaml`          | API/Ops `HTTPRoute` и инфраструктурные UI                |
-| `platform/k8s/gateway/securitypolicy-cors.yaml` | CORS для public anonymous и ops routes                    |
+| `platform/k8s/gateway/securitypolicy-cors.yaml` | CORS для public anonymous и ops routes                   |
 | `platform/k8s/gateway/securitypolicy-jwt.yaml`  | JWT и CORS для защищённых public routes                  |
 
 В `platform/k8s/kind-cluster.yaml` настроены `extraPortMappings`: хост-порты 80/443 ведут на NodePort 30080/30443 и слушают только `127.0.0.1`. Это требование Envoy Gateway: kind не выдает адрес для сервисов типа `LoadBalancer`.
@@ -67,7 +67,17 @@ kubectl get svc -n envoy-gateway-system
 
 Ожидаемо: `GatewayClass eg` — `Accepted: True`, `Gateway oms-gateway` — `Programmed: True`, все `HTTPRoute` — `Accepted: True`. Сервис Envoy должен иметь тип `NodePort` и порт `30080`.
 
-Условие `Accepted` у `HTTPRoute` не выводится в таблицу `kubectl get`; проверяйте его через `kubectl describe httproute -n oms <name>`.
+Условие `Accepted` у `HTTPRoute` не выводится в таблицу `kubectl get`; проверяйте его через `kubectl describe httproute -n oms <name>`, например:
+
+```
+kubectl describe httproute -n oms oms-api-anonymous
+```
+
+или
+
+```
+kubectl describe -n oms httproute.gateway.networking.k8s.io/oms-api-anonymous
+```
 
 Трафик:
 
@@ -83,15 +93,15 @@ curl.exe -i -H "Host: mailhog.oms.local" http://localhost/
 
 Ожидаемые ответы:
 
-| Запрос | Ответ |
-| --- | --- |
-| `api.oms.test/health` | `200`, `{"status":"ok","service":"OMS1"}` |
-| `api.oms.test/v1/people` | `401`, `Jwt is missing` — маршрут защищён JWT-политикой |
-| `ops.oms.test/oms1/health` | `200`, `{"status":"ok","service":"OMS1"}` |
-| `prometheus.oms.local/` | `302`, `location: /graph` |
-| `kafka.oms.local/` | `307`, `location: /ui` |
-| `rabbitmq.oms.local/` | `200`, HTML `RabbitMQ Management` |
-| `mailhog.oms.local/` | `200`, HTML `MailHog` |
+| Запрос                     | Ответ                                                   |
+| -------------------------- | ------------------------------------------------------- |
+| `api.oms.test/health`      | `200`, `{"status":"ok","service":"OMS1"}`               |
+| `api.oms.test/v1/people`   | `401`, `Jwt is missing` — маршрут защищён JWT-политикой |
+| `ops.oms.test/oms1/health` | `200`, `{"status":"ok","service":"OMS1"}`               |
+| `prometheus.oms.local/`    | `302`, `location: /graph`                               |
+| `kafka.oms.local/`         | `307`, `location: /ui`                                  |
+| `rabbitmq.oms.local/`      | `200`, HTML `RabbitMQ Management`                       |
+| `mailhog.oms.local/`       | `200`, HTML `MailHog`                                   |
 
 Gateway переписывает публичный prefix во внутренний backend prefix. Операционный `/oms1/health` доступен только на `ops.oms.test` и приходит в под как `/health`.
 
@@ -106,10 +116,145 @@ curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088
 
 Ожидаемо: `access-control-allow-origin: http://localhost:8088`, `access-control-allow-credentials: true`.
 
+## CORS и Swagger UI
+
+`SecurityPolicy oms-web-cors` включает CORS для двух `HTTPRoute`:
+
+| `targetRef`         | Hostname       | Маршруты                                        |
+| ------------------- | -------------- | ----------------------------------------------- |
+| `oms-api-anonymous` | `api.oms.test` | `/v1/auth/token`, `/v1/shift-offers`, `/health` |
+| `oms-ops`           | `ops.oms.test` | операторские `/v1/...` и `/health`              |
+
+`allowOrigins` перечисляет origin явно. Wildcard `*` несовместим с `allowCredentials: true`, поэтому каждый адрес страницы указан отдельно:
+
+| Origin                     | UI     | Адрес страницы              |
+| -------------------------- | ------ | --------------------------- |
+| `http://localhost:8088`    | public | `http://localhost:8088/`    |
+| `http://127.0.0.1:8088`    | public | `http://127.0.0.1:8088/`    |
+| `http://ops.oms.test:8088` | public | `http://ops.oms.test:8088/` |
+| `http://localhost:8089`    | ops    | `http://localhost:8089/`    |
+| `http://127.0.0.1:8089`    | ops    | `http://127.0.0.1:8089/`    |
+| `http://api.oms.test:8089` | ops    | `http://api.oms.test:8089/` |
+
+Origin — это схема, host и порт страницы, а не адрес API. Public UI на порту 8088 вызывает `http://api.oms.test`, ops UI на порту 8089 вызывает `http://ops.oms.test`. Адреса `http://api.oms.test:8088` и `http://ops.oms.test:8089` в `allowOrigins` не входят; nginx отдаёт для них `404` уже на странице UI, поэтому запрос с таким origin не возникает.
+
+Защищённые маршруты `oms-api` используют отдельную CORS-конфигурацию в `securitypolicy-jwt.yaml`. Там разрешены только `http://localhost:8088`, `http://127.0.0.1:8088` и `http://ops.oms.test:8088`; ops UI на порту 8089 к защищённым public routes не обращается.
+
+CORS не защищает ресурсы. Это правило браузера: сервер сообщает, каким страницам разрешено читать ответ. `curl` заголовки CORS игнорирует, поэтому проверка через `curl` показывает только конфигурацию, а не права доступа. На защищённом `oms-api` доступ ограничивает JWT-политика; `oms-api-anonymous` JWT не проверяет. `oms-ops` не проверяет JWT на Gateway, но сервисы OMS3 и OMS4 в режиме `OPS_AUTH_MODE=oms1_jwt` проверяют Bearer по JWKS OMS1.
+
+HTTP-заголовки, которые Swagger UI может отправить в запросе, должны быть в `allowHeaders`: `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Service-Token`, `Accept`. Если добавить в запрос другой заголовок, Envoy вернёт `access-control-allow-headers` без него, и браузер заблокирует запрос. Новый заголовок сначала добавляется в политику.
+
+Обе страницы требуют hosts-записей `127.0.0.1 api.oms.test` и `127.0.0.1 ops.oms.test` (раздел 3.11 в `K8S_FULL_SETUP.md`). Без них алиасы `ops.oms.test:8088` и `api.oms.test:8089` не откроются, а `http://api.oms.test` из `Try it out` не разрешится.
+
+### Preflight
+
+Перед `POST` с JSON или заголовком `Authorization` браузер отправляет `OPTIONS` с `Origin`, `Access-Control-Request-Method` и `Access-Control-Request-Headers`. Envoy Gateway отвечает на preflight сам, из `SecurityPolicy`; до сервиса запрос не доходит. Для разрешённого origin ответ содержит:
+
+- `access-control-allow-origin` с точным значением origin;
+- `access-control-allow-credentials: true`;
+- `access-control-allow-methods`;
+- `access-control-allow-headers`.
+
+Для запрещённого origin Envoy возвращает `200` без `access-control-allow-origin`. Браузер блокирует такой ответ, и Swagger UI показывает `NetworkError`. Ответ `401 Jwt is missing` без CORS-заголовков даёт тот же результат: preflight попал в JWT-фильтр, а не в CORS-фильтр.
+
+### Try it out: public UI
+
+Страница открыта на `http://localhost:8088`, origin — `http://localhost:8088`. `Try it out` для анонимной операции, например `POST /v1/auth/token` или `GET /health`, отправляет кросс-доменный запрос на `http://api.oms.test`. Для адресов `http://127.0.0.1:8088` и `http://ops.oms.test:8088` меняется только значение `Origin`, последовательность запросов остаётся той же.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Браузер (public UI)
+    participant E as Envoy Gateway
+    participant S as OMS1
+
+    Note over B: Origin http://localhost:8088<br/>API http://api.oms.test
+    B->>E: OPTIONS /v1/auth/token<br/>Origin + Access-Control-Request-Method: POST
+    Note over E: oms-web-cors<br/>targetRef oms-api-anonymous
+    E-->>B: 200 OK<br/>Access-Control-Allow-Origin: http://localhost:8088
+    B->>E: POST /v1/auth/token<br/>Origin: http://localhost:8088
+    E->>S: POST /auth/token<br/>URLRewrite
+    S-->>E: 200 OK или 401, JSON
+    E-->>B: ответ + Access-Control-Allow-Origin<br/>+ Access-Control-Allow-Credentials: true
+    Note over B: Swagger UI показывает ответ
+```
+
+Порядок:
+
+1. Браузер отправляет preflight `OPTIONS`.
+2. Envoy проверяет origin по `oms-web-cors` и отвечает `200` с CORS-заголовками.
+3. Браузер отправляет основной запрос с тем же `Origin`.
+4. `oms-api-anonymous` переписывает префикс: `/v1/auth/token` → `/auth/token`; `/health` уходит без изменений.
+5. OMS1 возвращает ответ, Envoy добавляет CORS-заголовки.
+6. Swagger UI показывает статус и тело.
+
+### Try it out: ops UI
+
+Страница открыта на `http://localhost:8089`, origin — `http://localhost:8089`, API — `http://ops.oms.test`. Для адресов `http://127.0.0.1:8089` и `http://api.oms.test:8089` меняется только `Origin`. Маршрут `oms-ops` покрыт той же политикой `oms-web-cors`. JWT-политики на `oms-ops` нет, поэтому bearer-токен проверяет сам сервис, а не Gateway. `Try it out` для `POST /v1/users/{userId}/role-assignments` с JSON body требует preflight.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Браузер (ops UI)
+    participant E as Envoy Gateway
+    participant S as OMS1
+
+    Note over B: Origin http://localhost:8089<br/>API http://ops.oms.test
+    B->>E: OPTIONS /v1/users/{userId}/role-assignments<br/>Access-Control-Request-Method: POST
+    Note over E: oms-web-cors<br/>targetRef oms-ops
+    E-->>B: 200 OK<br/>Access-Control-Allow-Origin: http://localhost:8089
+    B->>E: POST /v1/users/{userId}/role-assignments<br/>Origin + JSON body
+    E->>S: POST /admin/users/{userId}/role-assignments<br/>URLRewrite
+    S-->>E: 201 Created или 401 invalid_token
+    E-->>B: ответ + CORS-заголовки
+    Note over B: Swagger UI показывает результат
+```
+
+Порядок:
+
+1. Браузер отправляет preflight `OPTIONS` на `http://ops.oms.test`.
+2. Envoy отвечает `200` с `access-control-allow-origin: http://localhost:8089`.
+3. Браузер отправляет основной `POST` с JSON body.
+4. `oms-ops` переписывает префикс: `/v1/users/...` → `/admin/users/...`.
+5. OMS1 возвращает `201` при наличии токена администратора или `401 invalid_token` без него; Envoy добавляет CORS-заголовки в оба ответа.
+6. Swagger UI показывает статус и тело. Ответ `401` читается страницей, а не превращается в `NetworkError`.
+
+Маршрут `oms-ops-health` с путями `/omsN/health` в `oms-web-cors` не входит. Preflight для него обрабатывает CORS-фильтр самого сервиса, который разрешает только `http://localhost:8088`; из ops UI на порту 8089 такой запрос получит `400` без `access-control-allow-origin`. Эти health-пути проверяйте через `curl`, а не через `Try it out`.
+
+Если для `oms-ops` появится JWT-политика, CORS нужно перенести в неё: Envoy Gateway принимает только одну `SecurityPolicy` на `targetRef`, вторая получит `Conflicted`.
+
+### Проверка CORS
+
+```powershell
+# preflight public UI -> anonymous route
+curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088" `
+  -H "Access-Control-Request-Method: POST" http://localhost/v1/auth/token
+
+# preflight ops UI -> ops route
+curl.exe -i -X OPTIONS -H "Host: ops.oms.test" -H "Origin: http://localhost:8089" `
+  -H "Access-Control-Request-Method: POST" `
+  -H "Access-Control-Request-Headers: content-type,authorization" `
+  http://localhost/v1/users/00000000-0000-0000-0000-000000000000/role-assignments
+
+# основной запрос без токена: 401, но с CORS-заголовками
+curl.exe -i -X POST -H "Host: ops.oms.test" -H "Origin: http://localhost:8089" `
+  -H "Content-Type: application/json" -d "{}" `
+  http://localhost/v1/users/00000000-0000-0000-0000-000000000000/role-assignments
+
+# origin вне allowOrigins
+curl.exe -i -X OPTIONS -H "Host: ops.oms.test" -H "Origin: http://ops.oms.test:8089" `
+  -H "Access-Control-Request-Method: POST" `
+  http://localhost/v1/users/00000000-0000-0000-0000-000000000000/role-assignments
+```
+
+Ожидаемо: preflight возвращает `200` и `access-control-allow-origin` с исходным origin. Основной запрос без токена возвращает `401` с `A bearer token is required` и всё равно содержит CORS-заголовки. Запрос с origin вне `allowOrigins` возвращает `200` без `access-control-allow-origin`; браузер заблокирует такой ответ.
+
+Запрос без `Origin` возвращает обычный ответ без CORS-заголовков. CORS-заголовки добавляются только к запросам, у которых есть `Origin`.
+
 ## Особенности
 
-1. **Routing.** Публичный API `/v1/...` маршрутизируется по доменным префиксам без `URLRewrite`: `/v1/people` уходит в OMS2 как `/v1/people`. `URLRewrite` с `ReplacePrefixMatch: /health` используется только для операционных `/omsN/health`; для `/oms2/admin` префикс заменяется на `/admin`, для `/oms2/static` - на `/static`.
-2. **CORS.** В спецификации Gateway API фильтра CORS нет, поэтому используется `SecurityPolicy` — ресурс Envoy Gateway. При смене реализации его придется переписать под аналогичный CRD нового контроллера. `HTTPRoute` и `Gateway` при этом не меняются.
+1. **Routing.** Публичный API `/v1/...` маршрутизируется по доменным префиксам с `URLRewrite`: `/v1/people` уходит в OMS2 как `/api/v1/people`, `/v1/shifts` — в OMS5 как `/shifts`. `URLRewrite` с `ReplacePrefixMatch: /health` используется для операционных `/omsN/health`; для `/oms2/admin` префикс заменяется на `/admin`, для `/oms2/static` — на `/static`.
+2. **CORS.** В спецификации Gateway API фильтра CORS нет, поэтому используется `SecurityPolicy` — ресурс Envoy Gateway. При смене реализации его придется переписать под аналогичный CRD нового контроллера. `HTTPRoute` и `Gateway` при этом не меняются. Разрешённые origin, preflight и работа `Try it out` описаны в разделе «CORS и Swagger UI».
 3. **Одна SecurityPolicy на targetRef.** Envoy Gateway принимает только одну `SecurityPolicy` для конкретного `HTTPRoute`. Политика JWT и политика CORS не могут указывать на один `oms-api`: вторая получит `Accepted=False` с причиной `Conflicted`, и её настройки не применятся. Поэтому для защищённых маршрутов JWT и CORS описаны в `securitypolicy-jwt.yaml`, а `securitypolicy-cors.yaml` покрывает `oms-api-anonymous` и `oms-ops`.
 4. **PathType.** Используется `PathPrefix` с поэлементным сравнением: `/v1/people` больше не совпадет с `/v1/peoplefoo`.
 
