@@ -67,6 +67,8 @@ kubectl get svc -n envoy-gateway-system
 
 Ожидаемо: `GatewayClass eg` — `Accepted: True`, `Gateway oms-gateway` — `Programmed: True`, все `HTTPRoute` — `Accepted: True`. Сервис Envoy должен иметь тип `NodePort` и порт `30080`.
 
+Условие `Accepted` у `HTTPRoute` не выводится в таблицу `kubectl get`; проверяйте его через `kubectl describe httproute -n oms <name>`.
+
 Трафик:
 
 ```powershell
@@ -79,7 +81,21 @@ curl.exe -i -H "Host: rabbitmq.oms.local" http://localhost/
 curl.exe -i -H "Host: mailhog.oms.local" http://localhost/
 ```
 
-Gateway переписывает публичный prefix во внутренний backend prefix. Операционный `/oms1/health` доступен только на `ops.oms.test` и приходит в под как `/health`. Ответ с заголовком `x-envoy-*` подтверждает, что запрос прошел через Gateway.
+Ожидаемые ответы:
+
+| Запрос | Ответ |
+| --- | --- |
+| `api.oms.test/health` | `200`, `{"status":"ok","service":"OMS1"}` |
+| `api.oms.test/v1/people` | `401`, `Jwt is missing` — маршрут защищён JWT-политикой |
+| `ops.oms.test/oms1/health` | `200`, `{"status":"ok","service":"OMS1"}` |
+| `prometheus.oms.local/` | `302`, `location: /graph` |
+| `kafka.oms.local/` | `307`, `location: /ui` |
+| `rabbitmq.oms.local/` | `200`, HTML `RabbitMQ Management` |
+| `mailhog.oms.local/` | `200`, HTML `MailHog` |
+
+Gateway переписывает публичный prefix во внутренний backend prefix. Операционный `/oms1/health` доступен только на `ops.oms.test` и приходит в под как `/health`.
+
+Заголовки `x-envoy-*` не гарантируются: на текущем стенде Envoy их не возвращает. Отсутствие этих заголовков не означает, что запрос не прошёл через Gateway. Маршрут проверяйте по коду, телу и заголовку `server` от ожидаемого backend.
 
 CORS:
 
