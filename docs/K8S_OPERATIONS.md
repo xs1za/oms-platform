@@ -416,7 +416,7 @@ Topic `operations.performer.v1` публикует OMS5, читает OMS2 в co
 Типы событий:
 
 - `operations.shift.assigned` — исполнитель принял предложение, назначение записано;
-- `operations.shift.completed` — смена перешла в `A60_SETTLE` или закрыта с `close_reason=paid`.
+- `operations.shift.completed` — смена завершена (`close_reason=paid` или заполнен `assignment.completed_at`), а также закрыта без клиентского табеля с `failure_reason=client_timesheet_missing` и `completion_basis=client_timesheet_missing`; назначение при этом остаётся `completed`.
 
 Проверить параметры topic:
 
