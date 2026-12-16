@@ -26,7 +26,9 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 384Mi
+            limits:
+              cpu: 500m
           volumeMounts:
             - name: data
               mountPath: /var/lib/rabbitmq
@@ -38,14 +40,14 @@ spec:
             - name: RABBITMQ_NODENAME
               value: rabbit@localhost
           readinessProbe:
-            exec:
-              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            tcpSocket:
+              port: 5672
             initialDelaySeconds: 20
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
-            exec:
-              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            tcpSocket:
+              port: 5672
             initialDelaySeconds: 40
             periodSeconds: 20
             timeoutSeconds: 5
