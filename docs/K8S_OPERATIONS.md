@@ -295,7 +295,7 @@ PVC Mailhog использует StorageClass `standard` и переживает
 kubectl apply -f platform/k8s/prometheus.yaml
 ```
 
-Установка `metrics-server` и обязательный patch его args описаны в `K8S_FULL_SETUP.md`, раздел 3.7. При рестарте кластера `metrics-server` обычно сохраняется; применять manifest заново нужно только если deployment отсутствует или `kubectl top` не работает.
+Установка `metrics-server` и обязательный patch его args описаны в `K8S_FULL_SETUP.md`, раздел 3.7. При рестарте кластера `metrics-server` обычно сохраняется и переустановки не требует. Manifest применяют заново, если deployment отсутствует, `kubectl top` не работает или выполняется обновление версии. После любого `kubectl apply` нужен повторный patch: apply возвращает args из манифеста и удаляет `--kubelet-insecure-tls`. Команды и проверка — `K8S_FULL_SETUP.md`, раздел 7.2.3.
 
 PVC `prometheus-data` привязан к статическому PV `prometheus-data-pv` ёмкостью 5Gi. TSDB лежит на host в `.runtime\prometheus-data` и переживает рестарт pod и пересоздание kind-кластера. Если кластер создан до INFRA-OPS-0010 и PVC использует StorageClass `standard`, выполните перенос из раздела 7.7.
 

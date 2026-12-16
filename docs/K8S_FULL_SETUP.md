@@ -407,6 +407,8 @@ kubectl -n kube-system patch deployment metrics-server --type='strategic' -p='{"
 kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
 ```
 
+Этот же блок повторяют при обновлении `metrics-server`: `kubectl apply` нового `components.yaml` сбрасывает args, поэтому patch выполняют заново. Проверка и порядок обновления описаны в разделе 7.2.3.
+
 Если кластер создан до INFRA-OPS-0010 и PVC `data-kafka-0`, `data-opensearch-0` или `prometheus-data` всё ещё используют StorageClass `standard`, прямой `kubectl apply` этих манифестов завершится ошибкой immutable field. Сначала выполните перенос из `platform/docs/K8S_OPERATIONS.md`, раздел 7.7.
 
 Первый запуск OpenSearch занимает несколько минут. Дождитесь завершения init Job-ов:
@@ -1102,6 +1104,22 @@ kubectl top nodes
 ```
 
 Если deployment отсутствует, установите его заново командами из раздела 3.7: manifest `components.yaml` и обязательный patch args.
+
+Обновление до новой версии выполняется в том же порядке: примените новый `components.yaml`, затем повторно примените patch args. `kubectl apply` возвращает args из манифеста и удаляет `--kubelet-insecure-tls`; без patch `kubectl top` в kind перестаёт работать. Чтобы закрепить конкретную версию, замените `latest` в URL на тег релиза.
+
+```powershell
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl -n kube-system patch deployment metrics-server --type='strategic' -p='{"spec":{"template":{"spec":{"containers":[{"name":"metrics-server","args":["--cert-dir=/tmp","--secure-port=10250","--kubelet-preferred-address-types=InternalIP,Hostname","--kubelet-use-node-status-port","--kubelet-insecure-tls","--metric-resolution=15s"]}]}}}}'
+kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+kubectl top nodes
+```
+
+Ожидаемо: rollout завершён, `kubectl top nodes` выводит строку с CPU и memory для node. Если получено `error: Metrics API not available`, проверьте args deployment и logs pod:
+
+```powershell
+kubectl -n kube-system get deployment metrics-server -o jsonpath='{.spec.template.spec.containers[0].args}'
+kubectl -n kube-system logs deployment/metrics-server --tail=100
+```
 
 `metrics-server` отвечает за `kubectl top` и live-потребление pod/node. Графики Cluster CPU/Memory в Freelens строятся по Prometheus.
 
