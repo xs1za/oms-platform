@@ -33,19 +33,99 @@ class ApiRegistryTest(unittest.TestCase):
             set(self.registry["families"]),
             {
                 "auth",
+                "auth_session",
                 "identity",
                 "people",
+                "performer_self_service",
                 "reporting",
                 "report_problem_events",
                 "notifications",
                 "notification_problem_events",
+                "notification_channels",
+                "offer_links",
+                "telegram_webhook",
+                "notification_settings",
                 "performers",
                 "scheduling",
+                "bookings",
                 "clients",
                 "timesheets",
                 "operations",
             },
         )
+
+    def test_auth_family_splits_anonymous_and_protected_prefixes(self):
+        families = self.registry["families"]
+        self.assertEqual(
+            families["auth"]["public_prefixes"],
+            [
+                "/v1/auth/token",
+                "/v1/auth/registration",
+                "/v1/auth/refresh",
+                "/v1/auth/password-reset",
+            ],
+        )
+        self.assertEqual(families["auth"]["auth_mode"], "anonymous")
+        self.assertEqual(families["auth_session"]["public_prefixes"], ["/v1/auth/me", "/v1/auth/logout"])
+        self.assertEqual(families["auth_session"]["auth_mode"], "user_jwt")
+        self.assertNotIn("/v1/auth", families["auth"]["public_prefixes"])
+        anonymous_prefixes = {
+            prefix
+            for family in families.values()
+            if family["plane"] == "public" and family["auth_mode"] == "anonymous"
+            for prefix in family["public_prefixes"]
+        }
+        self.assertNotIn("/v1/auth", anonymous_prefixes)
+        self.assertNotIn("/v1/auth/me", anonymous_prefixes)
+        self.assertNotIn("/v1/auth/logout", anonymous_prefixes)
+
+    def test_new_performer_families(self):
+        families = self.registry["families"]
+        expected = {
+            "performer_self_service": ("OMS2", "public", "user_jwt", ["/v1/me"], ["/api/v1/me"]),
+            "bookings": ("OMS5", "public", "user_jwt", ["/v1/bookings"], ["/bookings"]),
+            "notification_channels": (
+                "OMS4",
+                "public",
+                "user_jwt",
+                ["/v1/notification-channels"],
+                ["/notification-channels"],
+            ),
+            "offer_links": ("OMS4", "public", "anonymous", ["/v1/offer-links"], ["/offer-links"]),
+            "telegram_webhook": (
+                "OMS4",
+                "public",
+                "anonymous",
+                ["/v1/webhooks/telegram"],
+                ["/webhooks/telegram"],
+            ),
+            "notification_settings": (
+                "OMS4",
+                "ops",
+                "operator_jwt",
+                ["/v1/notification-settings"],
+                ["/admin/notification-settings"],
+            ),
+        }
+        for name, (owner, plane, auth_mode, public_prefixes, backend_prefixes) in expected.items():
+            with self.subTest(family=name):
+                family = families[name]
+                self.assertEqual(family["owner"], owner)
+                self.assertEqual(family["plane"], plane)
+                self.assertEqual(family["auth_mode"], auth_mode)
+                self.assertEqual(family["public_prefixes"], public_prefixes)
+                self.assertEqual(family["backend_prefixes"], backend_prefixes)
+
+    def test_notification_settings_is_not_public(self):
+        families = self.registry["families"]
+        self.assertEqual(families["notification_settings"]["plane"], "ops")
+        public_prefixes = {
+            prefix
+            for family in families.values()
+            if family["plane"] == "public"
+            for prefix in family["public_prefixes"]
+        }
+        self.assertNotIn("/v1/notification-settings", public_prefixes)
 
     def test_performer_entities_have_different_owners(self):
         families = self.registry["families"]

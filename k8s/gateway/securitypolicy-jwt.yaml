@@ -30,6 +30,8 @@ spec:
       - "http://localhost:8088"
       - "http://127.0.0.1:8088"
       - "http://ops.oms.test:8088"
+      - "http://localhost:8090"
+      - "http://127.0.0.1:8090"
     allowMethods:
       - GET
       - POST
@@ -43,4 +45,7 @@ spec:
       - Idempotency-Key
       - X-Service-Token
       - Accept
+    exposeHeaders:
+      - X-Next-Cursor
+      - Location
     allowCredentials: true

@@ -102,6 +102,71 @@ spec:
       backendRefs:
         - name: oms5
           port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/auth/me
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /auth/me
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/auth/logout
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /auth/logout
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/me
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /api/v1/me
+      backendRefs:
+        - name: oms2
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/bookings
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /bookings
+      backendRefs:
+        - name: oms5
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/notification-channels
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /notification-channels
+      backendRefs:
+        - name: oms4
+          port: 80
 ---
 # Anonymous public routes. JWT policy must not protect these paths.
 apiVersion: gateway.networking.k8s.io/v1
@@ -127,6 +192,71 @@ spec:
               replacePrefixMatch: /auth/token
       backendRefs:
         - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/auth/registration
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /auth/registration
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/auth/refresh
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /auth/refresh
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/auth/password-reset
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /auth/password-reset
+      backendRefs:
+        - name: oms1
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/offer-links
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /offer-links
+      backendRefs:
+        - name: oms4
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/webhooks/telegram
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /webhooks/telegram
+      backendRefs:
+        - name: oms4
           port: 80
     - matches:
         - path:
@@ -251,6 +381,19 @@ spec:
               replacePrefixMatch: /operations
       backendRefs:
         - name: oms5
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/notification-settings
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /admin/notification-settings
+      backendRefs:
+        - name: oms4
           port: 80
     - matches:
         - path:
