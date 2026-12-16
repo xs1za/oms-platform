@@ -105,14 +105,15 @@ Public API публикуется через Gateway на `api.oms.test`, ops AP
 
 | Plane | Публичные префиксы | Backend prefixes | Сервис |
 |---|---|---|---|
-| public | `/v1/auth` | `/auth` | OMS1 |
-| public | `/v1/people`, `/v1/work-periods` | `/api/v1/people`, `/api/v1/work-periods` | OMS2 |
+| public | `/v1/auth/token`, `/v1/auth/registration`, `/v1/auth/refresh`, `/v1/auth/password-reset` | `/auth/token`, `/auth/registration`, `/auth/refresh`, `/auth/password-reset` | OMS1 |
+| public | `/v1/auth/me`, `/v1/auth/logout` | `/auth/me`, `/auth/logout` | OMS1 |
+| public | `/v1/people`, `/v1/work-periods`, `/v1/me` | `/api/v1/people`, `/api/v1/work-periods`, `/api/v1/me` | OMS2 |
 | public | `/v1/report-tasks` | `/api/v1/report-tasks` | OMS3 |
-| public | `/v1/notifications/email` | `/notifications/email` | OMS4 |
-| public | `/v1/shifts`, `/v1/shift-offers`, `/v1/clients`, `/v1/timesheets` | `/shifts`, `/public/shift-offers`, `/clients`, `/timesheets` | OMS5 |
+| public | `/v1/notifications/email`, `/v1/notification-channels`, `/v1/offer-links`, `/v1/webhooks/telegram` | `/notifications/email`, `/notification-channels`, `/offer-links`, `/webhooks/telegram` | OMS4 |
+| public | `/v1/shifts`, `/v1/shift-offers`, `/v1/bookings`, `/v1/clients`, `/v1/timesheets` | `/shifts`, `/public/shift-offers`, `/bookings`, `/clients`, `/timesheets` | OMS5 |
 | ops | `/v1/users`, `/v1/role-assignments`, `/v1/operator-employment-periods`, `/v1/external-memberships` | `/admin/users`, `/admin/role-assignments`, `/admin/operator-employment-periods`, `/admin/external-memberships` | OMS1 |
 | ops | `/v1/reports/problem-events` | `/admin/problem-events` | OMS3 |
-| ops | `/v1/notifications/problem-events` | `/admin/problem-events` | OMS4 |
+| ops | `/v1/notifications/problem-events`, `/v1/notification-settings` | `/admin/problem-events`, `/admin/notification-settings` | OMS4 |
 | ops | `/v1/operations` | `/operations` | OMS5 |
 
 Таблица показывает exposure plane и группы маршрутов; точный список маршрутов и rewrite-правил находится в `platform/k8s/gateway/httproutes.yaml`.

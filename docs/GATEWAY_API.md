@@ -120,10 +120,10 @@ curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088
 
 `SecurityPolicy oms-web-cors` включает CORS для двух `HTTPRoute`:
 
-| `targetRef`         | Hostname       | Маршруты                                        |
-| ------------------- | -------------- | ----------------------------------------------- |
-| `oms-api-anonymous` | `api.oms.test` | `/v1/auth/token`, `/v1/shift-offers`, `/health` |
-| `oms-ops`           | `ops.oms.test` | операторские `/v1/...` и `/health`              |
+| `targetRef`         | Hostname       | Маршруты                                                                                          |
+| ------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
+| `oms-api-anonymous` | `api.oms.test` | `/v1/auth/token`, `/v1/auth/registration`, `/v1/auth/refresh`, `/v1/auth/password-reset`, `/v1/offer-links`, `/v1/webhooks/telegram`, `/v1/shift-offers`, `/health` |
+| `oms-ops`           | `ops.oms.test` | операторские `/v1/...`, включая `/v1/notification-settings`, и `/health`                          |
 
 `allowOrigins` перечисляет origin явно. Wildcard `*` несовместим с `allowCredentials: true`, поэтому каждый адрес страницы указан отдельно:
 
@@ -135,10 +135,12 @@ curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088
 | `http://localhost:8089`    | ops    | `http://localhost:8089/`    |
 | `http://127.0.0.1:8089`    | ops    | `http://127.0.0.1:8089/`    |
 | `http://api.oms.test:8089` | ops    | `http://api.oms.test:8089/` |
+| `http://localhost:8090`    | PWA исполнителя | `http://localhost:8090/` |
+| `http://127.0.0.1:8090`    | PWA исполнителя | `http://127.0.0.1:8090/` |
 
 Origin — это схема, host и порт страницы, а не адрес API. Public UI на порту 8088 вызывает `http://api.oms.test`, ops UI на порту 8089 вызывает `http://ops.oms.test`. Адреса `http://api.oms.test:8088` и `http://ops.oms.test:8089` в `allowOrigins` не входят; nginx отдаёт для них `404` уже на странице UI, поэтому запрос с таким origin не возникает.
 
-Защищённые маршруты `oms-api` используют отдельную CORS-конфигурацию в `securitypolicy-jwt.yaml`. Там разрешены только `http://localhost:8088`, `http://127.0.0.1:8088` и `http://ops.oms.test:8088`; ops UI на порту 8089 к защищённым public routes не обращается.
+Защищённые маршруты `oms-api` используют отдельную CORS-конфигурацию в `securitypolicy-jwt.yaml`. Там разрешены `http://localhost:8088`, `http://127.0.0.1:8088`, `http://ops.oms.test:8088`, `http://localhost:8090` и `http://127.0.0.1:8090`; ops UI на порту 8089 к защищённым public routes не обращается. В той же политике `exposeHeaders` открывает браузеру PWA заголовки `X-Next-Cursor` и `Location`: первый отдают `GET /v1/shifts/available` и `GET /v1/bookings`, второй — `POST /v1/shifts/{shift_id}/bookings`.
 
 CORS не защищает ресурсы. Это правило браузера: сервер сообщает, каким страницам разрешено читать ответ. `curl` заголовки CORS игнорирует, поэтому проверка через `curl` показывает только конфигурацию, а не права доступа. На защищённом `oms-api` доступ ограничивает JWT-политика; `oms-api-anonymous` JWT не проверяет. `oms-ops` не проверяет JWT на Gateway, но сервисы OMS3 и OMS4 в режиме `OPS_AUTH_MODE=oms1_jwt` проверяют Bearer по JWKS OMS1.
 

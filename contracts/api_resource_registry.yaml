@@ -11,10 +11,48 @@ families:
     plane: public
     auth_mode: anonymous
     public_prefixes:
-      - /v1/auth
+      - /v1/auth/token
+      - /v1/auth/registration
+      - /v1/auth/refresh
+      - /v1/auth/password-reset
     backend_prefixes:
-      - /auth
+      - /auth/token
+      - /auth/registration
+      - /auth/refresh
+      - /auth/password-reset
     spec_source: OMS1/api/openapi.yaml
+  auth_session:
+    owner: OMS1
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/auth/me
+      - /v1/auth/logout
+    backend_prefixes:
+      - /auth/me
+      - /auth/logout
+    spec_source: OMS1/api/openapi.yaml
+  performer_self_service:
+    owner: OMS2
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/me
+    backend_prefixes:
+      - /api/v1/me
+    spec_source: OMS2/api/openapi.yaml
+  bookings:
+    owner: OMS5
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/bookings
+    backend_prefixes:
+      - /bookings
+    spec_source: OMS5/api/openapi.yaml
   identity:
     owner: OMS1
     major: 1
@@ -82,6 +120,46 @@ families:
       - /v1/notifications/problem-events
     backend_prefixes:
       - /admin/problem-events
+    spec_source: OMS4/api/openapi.yaml
+  notification_channels:
+    owner: OMS4
+    major: 1
+    plane: public
+    auth_mode: user_jwt
+    public_prefixes:
+      - /v1/notification-channels
+    backend_prefixes:
+      - /notification-channels
+    spec_source: OMS4/api/openapi.yaml
+  offer_links:
+    owner: OMS4
+    major: 1
+    plane: public
+    auth_mode: anonymous
+    public_prefixes:
+      - /v1/offer-links
+    backend_prefixes:
+      - /offer-links
+    spec_source: OMS4/api/openapi.yaml
+  telegram_webhook:
+    owner: OMS4
+    major: 1
+    plane: public
+    auth_mode: anonymous
+    public_prefixes:
+      - /v1/webhooks/telegram
+    backend_prefixes:
+      - /webhooks/telegram
+    spec_source: OMS4/api/openapi.yaml
+  notification_settings:
+    owner: OMS4
+    major: 1
+    plane: ops
+    auth_mode: operator_jwt
+    public_prefixes:
+      - /v1/notification-settings
+    backend_prefixes:
+      - /admin/notification-settings
     spec_source: OMS4/api/openapi.yaml
   performers:
     owner: OMS5

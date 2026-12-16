@@ -22,6 +22,8 @@ spec:
       - "http://localhost:8089"
       - "http://127.0.0.1:8089"
       - "http://api.oms.test:8089"
+      - "http://localhost:8090"
+      - "http://127.0.0.1:8090"
     allowMethods:
       - GET
       - POST
