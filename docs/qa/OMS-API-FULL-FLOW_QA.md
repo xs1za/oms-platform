@@ -17,14 +17,14 @@
 
 | Сервис | Public-коллекция | Ops-коллекция | Внутренние вызовы | Health QA ID |
 | --- | ---: | ---: | ---: | ---: |
-| OMS1 Auth Service | 1 | 7 | 2 | 3 |
-| OMS2 Employee Service | 16 | 0 | 0 | 3 |
+| OMS1 Auth Service | 9 | 7 | 2 | 3 |
+| OMS2 Employee Service | 22 | 0 | 0 | 3 |
 | OMS3 Report Service | 4 | 6 | 0 | 3 |
-| OMS4 Notification Service | 1 | 6 | 0 | 3 |
-| OMS5 Operations Service | 10 | 1 | 5 | 6 |
-| **Всего** | **32** | **20** | **7** | **18** |
+| OMS4 Notification Service | 9 | 6 | 0 | 3 |
+| OMS5 Operations Service | 19 | 5 | 5 | 6 |
+| **Всего** | **63** | **24** | **7** | **18** |
 
-Актуальные Postman-коллекции содержат 52 запроса: 32 public и 20 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 77 QA ID, но не 77 запросов Postman.
+Актуальные Postman-коллекции содержат 87 запросов: 63 public и 24 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 112 QA ID, но не 112 запросов Postman.
 
 Внутренние вызовы: AUTH-05, AUTH-06, OPS-09, OPS-17, OPS-20, OPS-21, OPS-22. Их нет в public/ops-коллекциях; вызывайте их через port-forward. Health probes также не входят в коллекции.
 
@@ -37,8 +37,8 @@
 | `platform/docs/qa/OMS-API-FULL-FLOW_QA.md` | этот сценарий |
 | `platform/contracts/openapi_oms_public.json` | текущий public OpenAPI-контракт |
 | `platform/contracts/openapi_oms_ops.json` | текущий ops OpenAPI-контракт |
-| `platform/contracts/postman_oms_public_collection.json` | public Postman-коллекция, 32 запроса |
-| `platform/contracts/postman_oms_ops_collection.json` | ops Postman-коллекция, 20 запросов |
+| `platform/contracts/postman_oms_public_collection.json` | public Postman-коллекция, 63 запроса |
+| `platform/contracts/postman_oms_ops_collection.json` | ops Postman-коллекция, 24 запроса |
 | `platform/contracts/postman_oms_microservices_collection.json` | legacy-коллекция; единственный источник запроса `OMS1 service token` для AUTH-05 |
 | `platform/scripts/generate_openapi_bundles.py` | сборка public/ops OpenAPI и Postman-коллекций |
 | `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md` | сброс dev-контура и импорт операторов, исполнителей, клиентов и смен |
@@ -2426,6 +2426,230 @@ Public-маршруты вызываются через `api_base_url`, ops-ма
 | OPS-21 | Direct | `GET /external/assignment-stats` | `200`, counts | `401`; `403 external_user_scope_required` |
 | OPS-22 | Direct | `GET /internal/performers/by-person/{personId}` | `200`, проекция | `401 service_token_required`; `404 performer_not_found`; `422 validation_error` |
 
+### 9.6. Расширения контрактов OMS1, OMS2, OMS4 и OMS5
+
+Запросы ниже входят в актуальные public и ops коллекции, но не входят в базовый сквозной сценарий S1–S12. Для ручной проверки найдите запрос в Postman по operationId; ожидаемые коды и схемы смотрите в соответствующем OpenAPI-бандле.
+
+#### OMS1: регистрация, сессии и восстановление пароля
+
+- `oms1StartRegistrationPhoneVerification` — `POST /v1/auth/registration/phone-verifications`, отправка OTP для регистрации исполнителя.
+
+```text
+oms1StartRegistrationPhoneVerification
+```
+
+- `oms1ConfirmRegistrationPhoneVerification` — `POST /v1/auth/registration/phone-verifications/{challengeId}/confirm`, подтверждение OTP.
+
+```text
+oms1ConfirmRegistrationPhoneVerification
+```
+
+- `oms1CompleteRegistration` — `POST /v1/auth/registration`, завершение регистрации исполнителя.
+
+```text
+oms1CompleteRegistration
+```
+
+- `oms1StartPasswordReset` — `POST /v1/auth/password-reset/requests`, запрос OTP для сброса пароля.
+
+```text
+oms1StartPasswordReset
+```
+
+- `oms1ConfirmPasswordReset` — `POST /v1/auth/password-reset/confirm`, подтверждение сброса пароля.
+
+```text
+oms1ConfirmPasswordReset
+```
+
+- `oms1GetCurrentUser` — `GET /v1/auth/me`, текущая учётная запись.
+
+```text
+oms1GetCurrentUser
+```
+
+- `oms1RefreshSession` — `POST /v1/auth/refresh`, ротация refresh-токена.
+
+```text
+oms1RefreshSession
+```
+
+- `oms1Logout` — `POST /v1/auth/logout`, отзыв текущей сессии.
+
+```text
+oms1Logout
+```
+
+#### OMS2: самостоятельный профиль исполнителя и рейтинг
+
+- `oms2GetMePerformerProfile` — `GET /v1/me/performer-profile`, собственный профиль исполнителя.
+
+```text
+oms2GetMePerformerProfile
+```
+
+- `oms2CreateMeDocument` — `POST /v1/me/documents`, добавление собственного документа.
+
+```text
+oms2CreateMeDocument
+```
+
+- `oms2UpdateMeEngagementType` — `PUT /v1/me/performer-profile/engagement-type`, выбор или смена типа оформления.
+
+```text
+oms2UpdateMeEngagementType
+```
+
+- `oms2UpsertMeIdentifier` — `PUT /v1/me/identifiers/{identifierType}`, добавление или замена ИНН/СНИЛС.
+
+```text
+oms2UpsertMeIdentifier
+```
+
+- `oms2VerifyPersonContact` — `POST /v1/people/{personId}/contacts/{contactId}/verify`, подтверждение или отклонение email-контакта.
+
+```text
+oms2VerifyPersonContact
+```
+
+- `oms2UnblockPerformerRating` — `POST /v1/people/{personId}/performer-rating/unblock`, ручная разблокировка рейтинга исполнителя.
+
+```text
+oms2UnblockPerformerRating
+```
+
+#### OMS4: каналы уведомлений, Telegram и ссылки на офферы
+
+- `oms4ListNotificationChannels` — `GET /v1/notification-channels`, каналы уведомлений исполнителя.
+
+```text
+oms4ListNotificationChannels
+```
+
+- `oms4UpdatePreferredNotificationChannel` — `PUT /v1/notification-channels/preferred`, выбор предпочитаемого канала.
+
+```text
+oms4UpdatePreferredNotificationChannel
+```
+
+- `oms4CreateTelegramLink` — `POST /v1/notification-channels/telegram/link`, одноразовая ссылка привязки Telegram.
+
+```text
+oms4CreateTelegramLink
+```
+
+- `oms4ConfirmTelegramLink` — `POST /v1/notification-channels/telegram/link/{link_id}/confirm`, подтверждение привязки из PWA.
+
+```text
+oms4ConfirmTelegramLink
+```
+
+- `oms4DeleteTelegramBinding` — `DELETE /v1/notification-channels/telegram`, отключение текущей привязки Telegram.
+
+```text
+oms4DeleteTelegramBinding
+```
+
+- `oms4TelegramWebhook` — `POST /v1/webhooks/telegram`, приём обновлений Telegram Bot API.
+
+```text
+oms4TelegramWebhook
+```
+
+- `oms4FollowOfferLink` — `GET /v1/offer-links/{token}`, переход по ссылке отслеживания оффера.
+
+```text
+oms4FollowOfferLink
+```
+
+- `oms4ConfirmOfferLink` — `POST /v1/offer-links/{token}/confirm`, подтверждение перехода со страницы оффера.
+
+```text
+oms4ConfirmOfferLink
+```
+
+#### OMS5: каталог смен, бронирования и корректировки
+
+- `oms5ListAvailableShifts` — `GET /v1/shifts/available`, каталог доступных смен.
+
+```text
+oms5ListAvailableShifts
+```
+
+- `oms5GetCatalogShift` — `GET /v1/shifts/{shiftId}`, детальная карточка смены.
+
+```text
+oms5GetCatalogShift
+```
+
+- `oms5UpdateShift` — `PATCH /v1/shifts/{shiftId}`, изменение оплаты и параметров публикации смены.
+
+```text
+oms5UpdateShift
+```
+
+- `oms5CreateShiftBooking` — `POST /v1/shifts/{shiftId}/bookings`, бронирование смены из каталога.
+
+```text
+oms5CreateShiftBooking
+```
+
+- `oms5ListBookings` — `GET /v1/bookings`, история бронирований исполнителя.
+
+```text
+oms5ListBookings
+```
+
+- `oms5GetBooking` — `GET /v1/bookings/{bookingId}`, деталь истории бронирования.
+
+```text
+oms5GetBooking
+```
+
+- `oms5CancelBooking` — `POST /v1/bookings/{bookingId}/cancel`, отмена бронирования.
+
+```text
+oms5CancelBooking
+```
+
+- `oms5DecideShiftAbsence` — `POST /v1/shifts/{shiftId}/absence-decisions`, подтверждение или отклонение неявки исполнителя.
+
+```text
+oms5DecideShiftAbsence
+```
+
+- `oms5CorrectShiftOutcome` — `POST /v1/shifts/{shiftId}/outcome-corrections`, корректировка результата закрытой смены.
+
+```text
+oms5CorrectShiftOutcome
+```
+
+#### OMS5 ops: тарифные карты и настройки операций
+
+- `oms5CreateRateCard` — `POST /v1/operations/rate-cards`, создание черновика тарифной карты клиента.
+
+```text
+oms5CreateRateCard
+```
+
+- `oms5UpdateRateCard` — `PATCH /v1/operations/rate-cards/{cardId}`, изменение или активация тарифной карты.
+
+```text
+oms5UpdateRateCard
+```
+
+- `oms5UpsertRateCardLine` — `PUT /v1/operations/rate-cards/{cardId}/lines`, создание или обновление строки тарифной карты.
+
+```text
+oms5UpsertRateCardLine
+```
+
+- `oms5UpdateOperationsSettings` — `PATCH /v1/operations/settings`, изменение глобальных настроек операций.
+
+```text
+oms5UpdateOperationsSettings
+```
+
 ## 10. Проверки в PostgreSQL и Kafka
 
 ### 10.1. OMS1
@@ -2544,7 +2768,7 @@ kubectl -n oms exec statefulset/kafka -- /opt/kafka/bin/kafka-consumer-groups.sh
 
 Прогон считается выполненным, если:
 
-1. Выполнен положительный сценарий для 52 public/ops запросов, семи прямых внутренних endpoint-ов и всех health QA ID.
+1. Выполнен положительный сценарий для 87 public/ops запросов, семи прямых внутренних endpoint-ов и всех health QA ID.
 2. Для каждого public/ops запроса и внутреннего endpoint-а выполнены положительный сценарий и предусмотренные ветви; для health выполнены базовые и изолированные readiness-проверки.
 3. Неожиданных `5xx` нет. Плановые `503` при остановке зависимостей зафиксированы и восстановлены.
 4. Side effects подтверждены в PostgreSQL и Kafka для:

@@ -59,6 +59,387 @@
         }
       }
     },
+    "/v1/auth/registration/phone-verifications": {
+      "post": {
+        "operationId": "oms1StartRegistrationPhoneVerification",
+        "summary": "Send a registration OTP SMS",
+        "description": "Validates and normalizes the phone, reserves a limited SMS slot and sends a one-time code through the configured provider. The response is identical for free and already registered numbers.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationChallengeRequest"
+              },
+              "example": {
+                "phone": "+79991234567",
+                "locale": "ru-RU"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "OTP challenge issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationChallengeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/auth/registration/phone-verifications/{challengeId}/confirm": {
+      "post": {
+        "operationId": "oms1ConfirmRegistrationPhoneVerification",
+        "summary": "Confirm a registration OTP code",
+        "description": "Verifies the code and returns a one-time registration ticket. The ticket is stored only as a hash and is valid for 15 minutes.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ChallengeId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeConfirm"
+              },
+              "example": {
+                "code": "000000"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phone confirmed and registration ticket issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationTicketResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/v1/auth/registration": {
+      "post": {
+        "operationId": "oms1CompleteRegistration",
+        "summary": "Complete performer registration",
+        "description": "Creates the OMS2 person through the internal registration API, then creates the OMS1 account, consents, performer role and refresh token. The operation is idempotent per registration ticket. The header Idempotency-Key is required and must be a UUID.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationComplete"
+              },
+              "example": {
+                "registration_ticket": "opaque-ticket",
+                "password": "S3cure-pass",
+                "last_name": "Петров",
+                "first_name": "Иван",
+                "middle_name": null,
+                "gender": "M",
+                "email": "ivan@example.com",
+                "consents": [
+                  {
+                    "code": "personal_data_processing",
+                    "version": "2026-05-01",
+                    "accepted": true
+                  },
+                  {
+                    "code": "self_employed_terms",
+                    "version": "2026-05-01",
+                    "accepted": true
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Performer account created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "operationId": "oms1RefreshSession",
+        "summary": "Rotate a refresh token",
+        "description": "Rotates a valid refresh token within its family. Reuse of a revoked token revokes the whole token family and returns refresh_token_reused.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session refreshed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "oms1Logout",
+        "summary": "Revoke the current session",
+        "description": "Revokes the supplied refresh-token family or every active refresh token of the authenticated user and bumps auth_version. The operation is idempotent and returns 204.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Session revoked"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "operationId": "oms1GetCurrentUser",
+        "summary": "Return the current account",
+        "description": "Returns the authenticated account, its roles, scopes, linked person_id and organization_id.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMe"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/v1/auth/password-reset/requests": {
+      "post": {
+        "operationId": "oms1StartPasswordReset",
+        "summary": "Request a password-reset OTP",
+        "description": "Always returns 202 when the shared SMS limit allows a delivery and never reveals whether the account exists. Unknown numbers receive a text without a code.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              },
+              "example": {
+                "phone": "+79991234567"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Password-reset request accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/auth/password-reset/confirm": {
+      "post": {
+        "operationId": "oms1ConfirmPasswordReset",
+        "summary": "Confirm a password reset",
+        "description": "Sets a new password, revokes every refresh token of the account and bumps auth_version. The reset request is valid for 15 minutes.",
+        "tags": [
+          "auth"
+        ],
+        "x-oms-owner": "OMS1",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "auth",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetConfirm"
+              },
+              "example": {
+                "request_id": "0f3b7a52-4f4a-4f6e-9d3e-2f1a6c8b7d10",
+                "code": "000000",
+                "new_password": "New-secure-pass"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/v1/people": {
       "post": {
         "operationId": "oms2CreatePerson",
@@ -1837,6 +2218,443 @@
         "x-oms-api-family": "people"
       }
     },
+    "/v1/me/performer-profile": {
+      "get": {
+        "operationId": "oms2GetMePerformerProfile",
+        "summary": "OMS2 get own performer profile",
+        "description": "Self-service профиль исполнителя с рейтингом, документами и причинами недопуска к бронированию. person_id берётся только из проверенного JWT исполнителя.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Профиль исполнителя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MePerformerProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "performer_profile_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-required-roles": [
+          "performer"
+        ],
+        "tags": [
+          "People"
+        ],
+        "x-oms-owner": "OMS2",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "performer_self_service"
+      }
+    },
+    "/v1/me/documents": {
+      "post": {
+        "operationId": "oms2CreateMeDocument",
+        "summary": "OMS2 add own identity document",
+        "description": "Исполнитель добавляет метаданные документа без сканов. Номер шифруется и не возвращается; документ ожидает проверки оператором.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Документ создан",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "performer_profile_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-required-roles": [
+          "performer"
+        ],
+        "tags": [
+          "Documents"
+        ],
+        "x-oms-owner": "OMS2",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "performer_self_service"
+      }
+    },
+    "/v1/me/identifiers/{identifierType}": {
+      "put": {
+        "operationId": "oms2UpsertMeIdentifier",
+        "summary": "OMS2 add or replace own INN or SNILS",
+        "description": "Создаёт или заменяет активный идентификатор исполнителя. Предыдущий активный идентификатор того же типа переводится в revoked, новый ожидает проверки.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "identifierType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inn",
+                "snils"
+              ]
+            },
+            "description": "Тип идентификатора"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeIdentifierUpsert"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Идентификатор сохранён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeIdentifier"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "performer_profile_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-required-roles": [
+          "performer"
+        ],
+        "tags": [
+          "Identifiers"
+        ],
+        "x-oms-owner": "OMS2",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "performer_self_service"
+      }
+    },
+    "/v1/me/performer-profile/engagement-type": {
+      "put": {
+        "operationId": "oms2UpdateMeEngagementType",
+        "summary": "OMS2 select or change own engagement type",
+        "description": "Устанавливает тип занятости исполнителя и переводит его проверку в pending. Повтор того же значения идемпотентен.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeEngagementTypeUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Тип занятости выбран",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeEngagementTypeUpdated"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "performer_profile_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-required-roles": [
+          "performer"
+        ],
+        "tags": [
+          "People"
+        ],
+        "x-oms-owner": "OMS2",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "performer_self_service"
+      }
+    },
+    "/v1/people/{personId}/contacts/{contactId}/verify": {
+      "post": {
+        "operationId": "oms2VerifyPersonContact",
+        "summary": "OMS2 verify or reject person email contact",
+        "description": "Оператор подтверждает или отклоняет основной email контакта. Только подтверждённый email передаётся в событии people.performer.v1.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PersonId"
+            },
+            "description": "person_id OMS2"
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PersonId"
+            },
+            "description": "contact_id OMS2"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactVerify"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Решение по контакту сохранено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "contact_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "contact_already_decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-required-roles": [
+          "administrator"
+        ],
+        "tags": [
+          "People"
+        ],
+        "x-oms-owner": "OMS2",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "people"
+      }
+    },
+    "/v1/people/{personId}/performer-rating/unblock": {
+      "post": {
+        "operationId": "oms2UnblockPerformerRating",
+        "summary": "OMS2 manually unblock performer rating",
+        "description": "Создаёт внутреннее событие manual_unblock в rating_event_inbox и ставит персону в rating_recalc_queue. Рейтинг и booking_blocked меняются только в ближайшем ежедневном пересчёте.\nAccess: administrator role only.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PersonId"
+            },
+            "description": "person_id OMS2"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerformerRatingUnblockRequest"
+              },
+              "example": {
+                "target_rating": 4.0,
+                "reason": "проверка оператором"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Разблокировка поставлена в очередь ежедневного пересчёта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerformerRatingUnblockResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "performer_profile_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "x-required-roles": [
+          "administrator"
+        ],
+        "tags": [
+          "People"
+        ],
+        "x-oms-owner": "OMS2",
+        "x-oms-plane": "public",
+        "x-oms-api-family": "people"
+      }
+    },
     "/v1/report-tasks": {
       "post": {
         "operationId": "oms3StartReportTask",
@@ -2187,6 +3005,441 @@
         }
       }
     },
+    "/v1/notification-channels": {
+      "get": {
+        "operationId": "oms4ListNotificationChannels",
+        "summary": "List performer notification channels",
+        "description": "Returns enabled notification channels with binding status, masked address, preferred flag, rank and the last successful daily statistics snapshot.",
+        "tags": [
+          "notification_channels"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "notification_channels",
+        "x-oms-plane": "public",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notification channels for the authenticated performer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/notification-channels/preferred": {
+      "put": {
+        "operationId": "oms4UpdatePreferredNotificationChannel",
+        "summary": "Select the preferred notification channel",
+        "description": "Persists the preferred channel for an active binding. Requires the offer_notifications consent claim.",
+        "tags": [
+          "notification_channels"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "notification_channels",
+        "x-oms-plane": "public",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferredChannelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preferred channel saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferredChannelResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/notification-channels/telegram/link": {
+      "post": {
+        "operationId": "oms4CreateTelegramLink",
+        "summary": "Create a one-time Telegram binding link",
+        "description": "Creates a one-time token stored only as a SHA-256 hash and returns a Telegram deep link. Requires the offer_notifications consent claim.",
+        "tags": [
+          "notification_channels"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "notification_channels",
+        "x-oms-plane": "public",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Telegram link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "description": "Link creation rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/notification-channels/telegram/link/{link_id}/confirm": {
+      "post": {
+        "operationId": "oms4ConfirmTelegramLink",
+        "summary": "Confirm a Telegram binding from PWA",
+        "description": "Activates the pending Telegram binding after /start was processed by the webhook worker. Requires the offer_notifications consent claim.",
+        "tags": [
+          "notification_channels"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "notification_channels",
+        "x-oms-plane": "public",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LinkId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Telegram binding confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkConfirmResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "description": "Link expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/notification-channels/telegram": {
+      "delete": {
+        "operationId": "oms4DeleteTelegramBinding",
+        "summary": "Disable the current Telegram binding",
+        "description": "Disables active or pending Telegram bindings, rejects pending link tokens and clears the telegram preference when it was selected. Consent is not required.",
+        "tags": [
+          "notification_channels"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "notification_channels",
+        "x-oms-plane": "public",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Telegram binding disabled"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/webhooks/telegram": {
+      "post": {
+        "operationId": "oms4TelegramWebhook",
+        "summary": "Receive a Telegram Bot API update",
+        "description": "Validates the secret header, stores the sanitized update in telegram_webhook_updates and returns 200 only after commit. Business processing happens in the webhook worker.",
+        "tags": [
+          "telegram_webhook"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "telegram_webhook",
+        "x-oms-plane": "public",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TelegramWebhookSecret"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "update_id"
+                ],
+                "properties": {
+                  "update_id": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Update accepted and committed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramWebhookAck"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "405": {
+            "description": "Method not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/offer-links/{token}": {
+      "get": {
+        "operationId": "oms4FollowOfferLink",
+        "summary": "Follow an offer tracking link",
+        "description": "Records the first click, enforces independent IP and token rate limits, appends track=<token> to the capability URL and redirects with 302. Location, token and capability URL are not logged.",
+        "tags": [
+          "offer_links"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "offer_links",
+        "x-oms-plane": "public",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OfferLinkToken"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the capability URL with tracking parameter",
+            "headers": {
+              "Location": {
+                "description": "Capability URL with track query parameter",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Offer link was not found or is no longer active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Offer link rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/v1/offer-links/{token}/confirm": {
+      "post": {
+        "operationId": "oms4ConfirmOfferLink",
+        "summary": "Confirm an offer link transition from the offer page",
+        "description": "Idempotently records confirmed_at for the attempt and recalculates first-response attribution within the grace window.",
+        "tags": [
+          "offer_links"
+        ],
+        "x-oms-owner": "OMS4",
+        "x-oms-api-family": "offer_links",
+        "x-oms-plane": "public",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OfferLinkToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transition confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferLinkConfirmResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Offer link was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/v1/shifts": {
       "post": {
         "operationId": "oms5CreateShift",
@@ -2254,6 +3507,327 @@
           "administrator",
           "external_user"
         ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "operator_jwt"
+      }
+    },
+    "/v1/shifts/available": {
+      "get": {
+        "operationId": "oms5ListAvailableShifts",
+        "summary": "OMS5 performer shift catalog",
+        "description": "Публичный каталог доступных смен для исполнителя. Возвращает только опубликованные смены в статусе A20_SOURCING (publish_at IS NOT NULL AND publish_at <= now), отсортированные по starts_at ASC, shift_id ASC. Курсор keyset передаётся в X-Next-Cursor.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "performer"
+        ],
+        "parameters": [
+          {
+            "name": "starts_at_from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "starts_at_to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "city",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "country_code",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z]{2}$"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "engagement_type",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/EngagementType"
+            }
+          },
+          {
+            "name": "medical_book_status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/MedicalBookStatus"
+            }
+          },
+          {
+            "name": "min_rate",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "eligible_only",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница каталога смен",
+            "headers": {
+              "X-Next-Cursor": {
+                "description": "Opaque keyset-курсор следующей страницы",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogShiftList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "performer_role_required или performer_account_not_linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "invalid_period, invalid_cursor или validation_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "performer_jwt"
+      }
+    },
+    "/v1/shifts/{shiftId}": {
+      "get": {
+        "operationId": "oms5GetCatalogShift",
+        "summary": "OMS5 performer shift detail",
+        "description": "Деталь смены для исполнителя. Опубликованная смена A20_SOURCING доступна всем performer; A30_CHOICE и последующие — только владельцу активной брони. Чужая или скрытая смена возвращает 404 shift_not_found.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "performer"
+        ],
+        "parameters": [
+          {
+            "name": "shiftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Деталь смены каталога",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogShiftDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "performer_role_required или performer_account_not_linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "shift_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "performer_jwt"
+      },
+      "patch": {
+        "operationId": "oms5UpdateShift",
+        "summary": "OMS5 update shift pay and publish fields",
+        "description": "Редактирование publish_at, pay_*, rate_line_id, description, on_site_contact, требований и времени смены в A00_DRAFT–A20_SOURCING. После A30_CHOICE возвращает 409 shift_immutable.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "manager",
+          "supervisor",
+          "administrator"
+        ],
+        "parameters": [
+          {
+            "name": "shiftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Смена обновлена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shift"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "shift_not_found или rate_line_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "shift_immutable или rate_card_archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "validation_error, invalid_rate, unsupported_currency, rate_source_conflict или pay_rate_required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
         "tags": [
           "scheduling"
         ],
@@ -2816,6 +4390,566 @@
         "x-oms-plane": "public",
         "x-auth-mode": "operator_jwt"
       }
+    },
+    "/v1/shifts/{shiftId}/bookings": {
+      "post": {
+        "operationId": "oms5CreateShiftBooking",
+        "summary": "OMS5 book a shift from catalog",
+        "parameters": [
+          {
+            "name": "shiftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Booking created",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "shift_not_bookable, shift_already_booked, booking_already_exists, booking_overlap, performer_profile_sync_pending, idempotency_key_reuse, idempotency_in_progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "shift_started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "description": "performer_service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "performer_jwt",
+        "x-required-roles": [
+          "performer"
+        ]
+      }
+    },
+    "/v1/bookings/{bookingId}/cancel": {
+      "post": {
+        "operationId": "oms5CancelBooking",
+        "summary": "OMS5 cancel performer booking",
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingCancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingCancelResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "booking_not_cancellable, shift_closed, idempotency_key_reuse, idempotency_in_progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "shift_started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "performer_jwt",
+        "x-required-roles": [
+          "performer"
+        ]
+      }
+    },
+    "/v1/bookings": {
+      "get": {
+        "operationId": "oms5ListBookings",
+        "summary": "OMS5 list performer booking history",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "booked",
+                  "completed",
+                  "cancelled"
+                ]
+              }
+            }
+          },
+          {
+            "name": "starts_at_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "starts_at_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking history page",
+            "headers": {
+              "X-Next-Cursor": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingHistoryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "performer_jwt",
+        "x-required-roles": [
+          "performer"
+        ]
+      }
+    },
+    "/v1/bookings/{bookingId}": {
+      "get": {
+        "operationId": "oms5GetBooking",
+        "summary": "OMS5 get performer booking history detail",
+        "parameters": [
+          {
+            "name": "bookingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking history detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingHistoryDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "booking_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "performer_jwt",
+        "x-required-roles": [
+          "performer"
+        ]
+      }
+    },
+    "/v1/shifts/{shiftId}/absence-decisions": {
+      "post": {
+        "operationId": "oms5DecideShiftAbsence",
+        "summary": "OMS5 confirm or reject performer absence",
+        "parameters": [
+          {
+            "name": "shiftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbsenceDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsenceDecisionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "shift_not_closed, shift_archived, absence_decision_not_required, absence_decision_conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "operator_jwt",
+        "x-required-roles": [
+          "manager",
+          "administrator"
+        ]
+      }
+    },
+    "/v1/shifts/{shiftId}/outcome-corrections": {
+      "post": {
+        "operationId": "oms5CorrectShiftOutcome",
+        "summary": "OMS5 correct closed shift outcome",
+        "parameters": [
+          {
+            "name": "shiftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeCorrectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Outcome corrected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutcomeCorrectionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "shift_not_closed or shift_archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "scheduling"
+        ],
+        "x-oms-owner": "OMS5",
+        "x-oms-api-family": "scheduling",
+        "x-oms-plane": "public",
+        "x-auth-mode": "operator_jwt",
+        "x-required-roles": [
+          "administrator"
+        ]
+      }
     }
   },
   "components": {
@@ -2875,6 +5009,27 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^[0-9a-fA-F-]{36}$"
+        }
+      },
+      "ChallengeId": {
+        "name": "challengeId",
+        "in": "path",
+        "required": true,
+        "description": "Phone verification challenge UUID.",
+        "schema": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "UUID that identifies the registration completion request.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
         }
       },
       "TaskId": {
@@ -2973,6 +5128,33 @@
         "schema": {
           "type": "string"
         }
+      },
+      "LinkId": {
+        "name": "link_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "TelegramWebhookSecret": {
+        "name": "X-Telegram-Bot-Api-Secret-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "OfferLinkToken": {
+        "name": "token",
+        "in": "path",
+        "required": true,
+        "description": "Opaque tracking token from the offer message.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "responses": {
@@ -3028,6 +5210,45 @@
       },
       "InternalServerError": {
         "description": "Internal server error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Gone": {
+        "description": "The challenge, registration ticket or reset request has expired (registration_challenge_expired, registration_ticket_expired, reset_request_expired).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "SMS delivery limit, resend cooldown or OTP attempt limit (sms_limit_exceeded, retry_too_soon, too_many_attempts).",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds until the limiting condition is cleared.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
         "content": {
           "application/json": {
             "schema": {
@@ -3165,16 +5386,6 @@
             }
           }
         }
-      },
-      "ServiceUnavailable": {
-        "description": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
       }
     },
     "schemas": {
@@ -3215,6 +5426,21 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "refresh_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present for user sessions."
+          },
+          "refresh_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Present for user sessions."
           }
         }
       },
@@ -3238,7 +5464,8 @@
           "manager",
           "supervisor",
           "administrator",
-          "external_user"
+          "external_user",
+          "performer"
         ]
       },
       "RoleAssignmentCreate": {
@@ -3736,6 +5963,417 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "RegistrationChallengeRequest": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Phone number in any accepted format; normalized to E.164."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16,
+            "description": "SMS locale; only ru-RU is supported and used for OTP templates.",
+            "enum": [
+              "ru-RU"
+            ]
+          }
+        }
+      },
+      "RegistrationChallengeResponse": {
+        "type": "object",
+        "required": [
+          "challenge_id",
+          "expires_at",
+          "retry_after_seconds",
+          "delivery_channel"
+        ],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retry_after_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "delivery_channel": {
+            "type": "string",
+            "const": "sms"
+          }
+        }
+      },
+      "CodeConfirm": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          }
+        }
+      },
+      "RegistrationTicketResponse": {
+        "type": "object",
+        "required": [
+          "registration_ticket",
+          "expires_at",
+          "phone"
+        ],
+        "properties": {
+          "registration_ticket": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "phone": {
+            "type": "string",
+            "pattern": "^\\+[0-9]{10,15}$"
+          }
+        }
+      },
+      "ConsentInput": {
+        "type": "object",
+        "required": [
+          "code",
+          "version",
+          "accepted"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "accepted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RegistrationComplete": {
+        "type": "object",
+        "required": [
+          "registration_ticket",
+          "password",
+          "last_name",
+          "first_name",
+          "consents"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "registration_ticket": {
+            "type": "string",
+            "minLength": 1
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "last_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "first_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "middle_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 320
+          },
+          "consents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentInput"
+            }
+          }
+        }
+      },
+      "RegistrationUser": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "person_id",
+          "roles",
+          "display_name"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleCode"
+            }
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PerformerSummary": {
+        "type": "object",
+        "description": "Performer summary returned by OMS2 after person creation.",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "funnel_stage": {
+            "type": "string"
+          },
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "missing_documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RegistrationResponse": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_at",
+          "refresh_token",
+          "refresh_expires_at",
+          "user",
+          "performer"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "refresh_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "$ref": "#/components/schemas/RegistrationUser"
+          },
+          "performer": {
+            "$ref": "#/components/schemas/PerformerSummary"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "LogoutRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "refresh_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          }
+        }
+      },
+      "AuthMe": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "person_id",
+          "roles",
+          "scopes",
+          "display_name",
+          "organization_id",
+          "is_active"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleCode"
+            }
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PasswordResetRequest": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "PasswordResetResponse": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "expires_at",
+          "delivery_channel"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delivery_channel": {
+            "type": "string",
+            "const": "sms"
+          }
+        }
+      },
+      "PasswordResetConfirm": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "code",
+          "new_password"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "new_password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
           }
         }
       },
@@ -4990,6 +7628,442 @@
         ],
         "description": "PERFORMER_BLANK не хранится в профиле и используется в отчётах и проекции OMS5."
       },
+      "BookingEligibility": {
+        "type": "object",
+        "required": [
+          "can_book",
+          "reasons"
+        ],
+        "properties": {
+          "can_book": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "profile_incomplete",
+                "documents_pending",
+                "documents_rejected",
+                "engagement_type_not_verified",
+                "account_blocked",
+                "rating_blocked"
+              ]
+            }
+          }
+        }
+      },
+      "MeDocument": {
+        "type": "object",
+        "required": [
+          "document_id",
+          "document_type",
+          "issuing_country_code",
+          "verification_status",
+          "status",
+          "issued_at",
+          "is_primary"
+        ],
+        "properties": {
+          "document_id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "document_type": {
+            "type": "string",
+            "enum": [
+              "passport",
+              "name_change_certificate"
+            ]
+          },
+          "passport_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "national",
+              "foreign",
+              "other",
+              null
+            ]
+          },
+          "issuing_country_code": {
+            "type": "string"
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "rejected"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_verification",
+              "active",
+              "expired",
+              "replaced",
+              "revoked",
+              "rejected"
+            ]
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "is_primary": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MeIdentifier": {
+        "type": "object",
+        "required": [
+          "identifier_id",
+          "identifier_type",
+          "country_code",
+          "verification_status",
+          "status"
+        ],
+        "properties": {
+          "identifier_id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "identifier_type": {
+            "type": "string",
+            "enum": [
+              "inn",
+              "snils"
+            ]
+          },
+          "country_code": {
+            "type": "string"
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "rejected"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "merged",
+              "revoked"
+            ]
+          }
+        }
+      },
+      "MeIdentifierUpsert": {
+        "type": "object",
+        "required": [
+          "identifier_value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "identifier_value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "country_code": {
+            "type": "string",
+            "enum": [
+              "RU"
+            ],
+            "default": "RU"
+          }
+        }
+      },
+      "MeEngagementTypeUpdate": {
+        "type": "object",
+        "required": [
+          "engagement_type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "engagement_type": {
+            "$ref": "#/components/schemas/EngagementType"
+          }
+        }
+      },
+      "MeEngagementTypeUpdated": {
+        "type": "object",
+        "required": [
+          "engagement_type",
+          "engagement_type_validation_status"
+        ],
+        "properties": {
+          "engagement_type": {
+            "$ref": "#/components/schemas/EngagementType"
+          },
+          "engagement_type_validation_status": {
+            "$ref": "#/components/schemas/EngagementTypeValidationStatus"
+          }
+        }
+      },
+      "MePerformerProfile": {
+        "type": "object",
+        "required": [
+          "person_id",
+          "display_name",
+          "phone",
+          "email",
+          "engagement_type",
+          "engagement_type_validation_status",
+          "medical_book_status",
+          "funnel_stage",
+          "rating",
+          "rating_max",
+          "booking_blocked",
+          "block_reason",
+          "booking_eligibility",
+          "missing_documents",
+          "documents",
+          "identifiers",
+          "updated_at"
+        ],
+        "properties": {
+          "person_id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engagement_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngagementType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "engagement_type_validation_status": {
+            "$ref": "#/components/schemas/EngagementTypeValidationStatus"
+          },
+          "medical_book_status": {
+            "$ref": "#/components/schemas/MedicalBookStatus"
+          },
+          "funnel_stage": {
+            "$ref": "#/components/schemas/FunnelStage"
+          },
+          "rating": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "rating_max": {
+            "type": "number",
+            "enum": [
+              5
+            ]
+          },
+          "booking_blocked": {
+            "type": "boolean"
+          },
+          "block_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "booking_eligibility": {
+            "$ref": "#/components/schemas/BookingEligibility"
+          },
+          "missing_documents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "passport"
+              ]
+            }
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeDocument"
+            }
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeIdentifier"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ContactVerify": {
+        "type": "object",
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "rejected"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        }
+      },
+      "ContactVerification": {
+        "type": "object",
+        "required": [
+          "contact_id",
+          "verification_status",
+          "verified_at"
+        ],
+        "properties": {
+          "contact_id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "rejected"
+            ]
+          },
+          "verified_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PerformerRatingUnblockRequest": {
+        "type": "object",
+        "required": [
+          "target_rating",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target_rating": {
+            "type": "number",
+            "enum": [
+              4.0,
+              2.0
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        }
+      },
+      "PerformerRatingUnblockResponse": {
+        "type": "object",
+        "required": [
+          "person_id",
+          "target_rating",
+          "status"
+        ],
+        "properties": {
+          "person_id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "target_rating": {
+            "type": "number",
+            "enum": [
+              4.0,
+              2.0
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          }
+        }
+      },
+      "InternalBookingState": {
+        "type": "object",
+        "required": [
+          "person_id",
+          "rating",
+          "booking_blocked",
+          "block_reason",
+          "rating_updated_at"
+        ],
+        "properties": {
+          "person_id": {
+            "$ref": "#/components/schemas/PersonId"
+          },
+          "rating": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "booking_blocked": {
+            "type": "boolean"
+          },
+          "block_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "Oms3Error": {
         "type": "object",
         "properties": {
@@ -5968,6 +9042,206 @@
           }
         }
       },
+      "NotificationChannelStats": {
+        "type": "object",
+        "required": [
+          "delivered",
+          "responded",
+          "response_rate",
+          "median_response_seconds",
+          "score"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "response_rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "median_response_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "score": {
+            "type": "number"
+          }
+        }
+      },
+      "NotificationChannelItem": {
+        "type": "object",
+        "required": [
+          "channel_code",
+          "display_name",
+          "status",
+          "is_preferred",
+          "address",
+          "rank",
+          "stats"
+        ],
+        "properties": {
+          "channel_code": {
+            "type": "string",
+            "example": "email"
+          },
+          "display_name": {
+            "type": "string",
+            "example": "Email"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "pending",
+              "blocked",
+              "disabled",
+              "not_bound"
+            ]
+          },
+          "is_preferred": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "i***@example.com"
+          },
+          "rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "stats": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationChannelStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NotificationChannelList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannelItem"
+            }
+          }
+        }
+      },
+      "PreferredChannelRequest": {
+        "type": "object",
+        "required": [
+          "channel_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel_code": {
+            "type": "string",
+            "example": "telegram"
+          }
+        }
+      },
+      "PreferredChannelResponse": {
+        "type": "object",
+        "required": [
+          "preferred_channel_code"
+        ],
+        "properties": {
+          "preferred_channel_code": {
+            "type": "string",
+            "example": "telegram"
+          }
+        }
+      },
+      "TelegramLinkResponse": {
+        "type": "object",
+        "required": [
+          "link_id",
+          "deep_link",
+          "expires_at"
+        ],
+        "properties": {
+          "link_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deep_link": {
+            "type": "string",
+            "example": "https://t.me/oms_offer_bot?start=opaque"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramLinkConfirmResponse": {
+        "type": "object",
+        "required": [
+          "channel_code",
+          "status",
+          "is_preferred"
+        ],
+        "properties": {
+          "channel_code": {
+            "type": "string",
+            "const": "telegram"
+          },
+          "status": {
+            "type": "string",
+            "const": "active"
+          },
+          "is_preferred": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TelegramWebhookAck": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "OfferLinkConfirmResponse": {
+        "type": "object",
+        "required": [
+          "confirmed"
+        ],
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
       "ClientCreate": {
         "type": "object",
         "required": [
@@ -6008,6 +9282,13 @@
               "null"
             ],
             "maxLength": 500
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
           },
           "country_code": {
             "type": [
@@ -6100,6 +9381,173 @@
             "minimum": 1,
             "maximum": 1,
             "default": 1
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "required_engagement_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngagementType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required_medical_book_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MedicalBookStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_rate": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^RUB$",
+            "default": "RUB"
+          },
+          "pay_unit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate_line_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on_site_contact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ShiftUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "required_engagement_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngagementType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required_medical_book_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MedicalBookStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_rate": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pay_currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^RUB$"
+          },
+          "pay_unit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate_line_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on_site_contact": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -6308,6 +9756,34 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 5
+          },
+          "booking_blocked": {
+            "type": "boolean"
+          },
+          "block_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "documents_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocumentsStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6451,6 +9927,31 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "rating": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "booking_blocked": {
+            "type": "boolean"
+          },
+          "block_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "documents_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocumentsStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6496,6 +9997,13 @@
               "manual_admin_decision",
               null
             ]
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -6995,6 +10503,1262 @@
             "minimum": 0
           }
         }
+      },
+      "RateCardCreate": {
+        "type": "object",
+        "required": [
+          "client_id",
+          "name",
+          "valid_from"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "RateCardUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          }
+        }
+      },
+      "RateCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "client_id",
+          "name",
+          "currency",
+          "status",
+          "valid_from",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "RUB"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ]
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "valid_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RateLineUpsert": {
+        "type": "object",
+        "required": [
+          "engagement_type",
+          "pay_rate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "engagement_type": {
+            "$ref": "#/components/schemas/EngagementType"
+          },
+          "pay_unit": {
+            "$ref": "#/components/schemas/PayUnit"
+          },
+          "pay_rate": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "RateLine": {
+        "type": "object",
+        "required": [
+          "id",
+          "card_id",
+          "engagement_type",
+          "pay_unit",
+          "pay_rate"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "card_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "engagement_type": {
+            "$ref": "#/components/schemas/EngagementType"
+          },
+          "pay_unit": {
+            "$ref": "#/components/schemas/PayUnit"
+          },
+          "pay_rate": {
+            "type": "string"
+          }
+        }
+      },
+      "OpsSettingsUpdate": {
+        "type": "object",
+        "required": [
+          "cancellation_deadline_hours"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cancellation_deadline_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          }
+        }
+      },
+      "OpsSettings": {
+        "type": "object",
+        "required": [
+          "cancellation_deadline_hours"
+        ],
+        "properties": {
+          "cancellation_deadline_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          }
+        }
+      },
+      "CatalogShiftList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogShift"
+            }
+          }
+        }
+      },
+      "CatalogShift": {
+        "type": "object",
+        "required": [
+          "shift_id",
+          "status",
+          "starts_at",
+          "ends_at",
+          "timezone",
+          "client",
+          "location",
+          "requirements",
+          "pay",
+          "cancellation_deadline_hours",
+          "available_slots",
+          "publish_at",
+          "booked_by_me",
+          "active_offer",
+          "eligibility"
+        ],
+        "properties": {
+          "shift_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ShiftStatus"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "client": {
+            "$ref": "#/components/schemas/CatalogClient"
+          },
+          "location": {
+            "$ref": "#/components/schemas/CatalogLocation"
+          },
+          "requirements": {
+            "$ref": "#/components/schemas/CatalogRequirements"
+          },
+          "pay": {
+            "$ref": "#/components/schemas/CatalogPay"
+          },
+          "cancellation_deadline_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "available_slots": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "publish_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "booked_by_me": {
+            "type": "boolean"
+          },
+          "active_offer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatalogOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/CatalogEligibility"
+          }
+        }
+      },
+      "CatalogShiftDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CatalogShift"
+          },
+          {
+            "type": "object",
+            "required": [
+              "description",
+              "on_site_contact",
+              "cancellation_policy",
+              "booking"
+            ],
+            "properties": {
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "on_site_contact": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cancellation_policy": {
+                "$ref": "#/components/schemas/CancellationPolicy"
+              },
+              "booking": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BookingSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "CatalogClient": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "object_name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "object_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CatalogLocation": {
+        "type": "object",
+        "required": [
+          "address",
+          "city",
+          "country_code",
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lon": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "CatalogRequirements": {
+        "type": "object",
+        "required": [
+          "engagement_type",
+          "medical_book_status"
+        ],
+        "properties": {
+          "engagement_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngagementType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "medical_book_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MedicalBookStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CatalogPay": {
+        "type": "object",
+        "required": [
+          "rate",
+          "currency",
+          "unit",
+          "total"
+        ],
+        "properties": {
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/PayUnit"
+          },
+          "total": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CatalogOffer": {
+        "type": "object",
+        "required": [
+          "offer_id",
+          "expires_at"
+        ],
+        "properties": {
+          "offer_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CatalogEligibility": {
+        "type": "object",
+        "required": [
+          "can_book",
+          "reasons"
+        ],
+        "properties": {
+          "can_book": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "profile_incomplete",
+                "documents_pending",
+                "documents_rejected",
+                "engagement_type_not_verified",
+                "medical_book_missing",
+                "account_blocked",
+                "rating_blocked"
+              ]
+            }
+          }
+        }
+      },
+      "CancellationPolicy": {
+        "type": "object",
+        "required": [
+          "deadline_hours",
+          "allowed_until"
+        ],
+        "properties": {
+          "deadline_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "allowed_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BookingSummary": {
+        "type": "object",
+        "required": [
+          "booking_id",
+          "status",
+          "booked_at",
+          "cancelled_at",
+          "rating_delta",
+          "rating_status"
+        ],
+        "properties": {
+          "booking_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "booked",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "booked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "rating_delta": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rating_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "applied",
+              "none"
+            ]
+          }
+        }
+      },
+      "PayUnit": {
+        "type": "string",
+        "enum": [
+          "shift",
+          "hour"
+        ],
+        "description": "Единица ставки: за смену или за час."
+      },
+      "DocumentsStatus": {
+        "type": "string",
+        "enum": [
+          "none",
+          "pending",
+          "rejected",
+          "verified"
+        ]
+      },
+      "BookingCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        }
+      },
+      "BookingPay": {
+        "type": "object",
+        "properties": {
+          "rate": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
+      "BookingCancellation": {
+        "type": "object",
+        "properties": {
+          "allowed_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadline_hours": {
+            "type": "integer"
+          }
+        }
+      },
+      "BookingResponse": {
+        "type": "object",
+        "required": [
+          "booking_id",
+          "shift_id",
+          "status",
+          "source",
+          "booked_at",
+          "engagement_type",
+          "shift",
+          "pay",
+          "cancellation"
+        ],
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shift_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "offer"
+            ]
+          },
+          "booked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "engagement_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shift": {
+            "$ref": "#/components/schemas/CatalogShift"
+          },
+          "pay": {
+            "$ref": "#/components/schemas/BookingPay"
+          },
+          "cancellation": {
+            "$ref": "#/components/schemas/BookingCancellation"
+          }
+        }
+      },
+      "BookingCancelRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason_code"
+        ],
+        "properties": {
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "schedule_conflict",
+              "illness",
+              "transport",
+              "family_reasons",
+              "other"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        }
+      },
+      "BookingRatingImpact": {
+        "type": "object",
+        "properties": {
+          "late_cancellation": {
+            "type": "boolean"
+          },
+          "delta": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending"
+            ]
+          }
+        }
+      },
+      "BookingCancelResponse": {
+        "type": "object",
+        "required": [
+          "booking_id",
+          "status",
+          "cancelled_at",
+          "reason_code",
+          "cancelled_by",
+          "shift",
+          "rating_impact"
+        ],
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "cancelled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "cancelled_by": {
+            "type": "string"
+          },
+          "shift": {
+            "type": "object",
+            "properties": {
+              "shift_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          },
+          "rating_impact": {
+            "$ref": "#/components/schemas/BookingRatingImpact"
+          }
+        }
+      },
+      "BookingHistoryList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingHistoryItem"
+            }
+          }
+        }
+      },
+      "BookingHistoryItem": {
+        "type": "object",
+        "required": [
+          "booking_id",
+          "shift_id",
+          "status",
+          "starts_at",
+          "ends_at",
+          "timezone",
+          "client",
+          "location",
+          "pay",
+          "booked_at",
+          "completed_at",
+          "cancelled_at",
+          "cancel_reason_code",
+          "cancel_initiator",
+          "rating_delta",
+          "rating_status",
+          "timesheet"
+        ],
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shift_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "booked",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "client": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "object_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "city": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "pay": {
+            "$ref": "#/components/schemas/CatalogPay"
+          },
+          "booked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancel_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancel_initiator": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "performer",
+              "operator",
+              "client",
+              "system",
+              null
+            ]
+          },
+          "rating_delta": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "rating_status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "applied"
+            ]
+          },
+          "timesheet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BookingHistoryTimesheet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BookingHistoryTimesheet": {
+        "type": "object",
+        "required": [
+          "status",
+          "hours"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "number"
+          }
+        }
+      },
+      "BookingHistoryEvent": {
+        "type": "object",
+        "required": [
+          "type",
+          "occurred_at",
+          "metadata"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "booked",
+              "started",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "BookingHistoryDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BookingHistoryItem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "shift",
+              "events"
+            ],
+            "properties": {
+              "shift": {
+                "type": "object",
+                "properties": {
+                  "shift_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "starts_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "ends_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "on_site_contact": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BookingHistoryEvent"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "InternalShiftRead": {
+        "type": "object",
+        "required": [
+          "id",
+          "client_id",
+          "starts_at",
+          "ends_at",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assigned_performer_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assigned_person_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]+$"
+          },
+          "assigned_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "close_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payable_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payable_amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payable_currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payable_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payable_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AbsenceDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "rejected"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        }
+      },
+      "AbsenceDecisionResponse": {
+        "type": "object",
+        "required": [
+          "decision",
+          "verification_required"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "verification_required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OutcomeCorrectionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "close_reason",
+          "reason"
+        ],
+        "properties": {
+          "close_reason": {
+            "type": "string"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "OutcomeCorrectionResponse": {
+        "type": "object",
+        "properties": {
+          "shift_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "outcome_revision": {
+            "type": "integer"
+          },
+          "rating_effect": {
+            "type": "string"
+          },
+          "previous_rating_effect": {
+            "type": "string"
+          },
+          "verification_required": {
+            "type": "boolean"
+          },
+          "shift": {
+            "$ref": "#/components/schemas/Shift"
+          }
+        }
+      },
+      "DeliveryLinkResponse": {
+        "type": "object",
+        "required": [
+          "offer_url",
+          "expires_at"
+        ],
+        "properties": {
+          "offer_url": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "requestBodies": {
@@ -7042,6 +11806,13 @@
         "schema": {
           "type": "string"
         }
+      },
+      "RetryAfter": {
+        "description": "Seconds until the next Telegram link creation window starts.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     }
   },
@@ -7083,6 +11854,21 @@
       "x-oms-owner": "OMS4"
     },
     {
+      "name": "notification_channels",
+      "description": "OMS4 performer notification channels and Telegram binding.",
+      "x-oms-owner": "OMS4"
+    },
+    {
+      "name": "telegram_webhook",
+      "description": "OMS4 incoming Telegram Bot API webhook.",
+      "x-oms-owner": "OMS4"
+    },
+    {
+      "name": "offer_links",
+      "description": "OMS4 anonymous offer tracking links and transition confirmation.",
+      "x-oms-owner": "OMS4"
+    },
+    {
       "name": "performers",
       "description": "Операционная проекция исполнителя OMS5."
     },
@@ -7108,9 +11894,24 @@
       "x-oms-owner": "OMS1"
     },
     {
+      "name": "auth_session",
+      "description": "OMS1 API family",
+      "x-oms-owner": "OMS1"
+    },
+    {
+      "name": "bookings",
+      "description": "OMS5 API family",
+      "x-oms-owner": "OMS5"
+    },
+    {
       "name": "clients",
       "description": "OMS5 API family",
       "x-oms-owner": "OMS5"
+    },
+    {
+      "name": "notification_channels",
+      "description": "OMS4 API family",
+      "x-oms-owner": "OMS4"
     },
     {
       "name": "notifications",
@@ -7118,7 +11919,17 @@
       "x-oms-owner": "OMS4"
     },
     {
+      "name": "offer_links",
+      "description": "OMS4 API family",
+      "x-oms-owner": "OMS4"
+    },
+    {
       "name": "people",
+      "description": "OMS2 API family",
+      "x-oms-owner": "OMS2"
+    },
+    {
+      "name": "performer_self_service",
       "description": "OMS2 API family",
       "x-oms-owner": "OMS2"
     },
@@ -7131,6 +11942,11 @@
       "name": "scheduling",
       "description": "OMS5 API family",
       "x-oms-owner": "OMS5"
+    },
+    {
+      "name": "telegram_webhook",
+      "description": "OMS4 API family",
+      "x-oms-owner": "OMS4"
     },
     {
       "name": "timesheets",
