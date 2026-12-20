@@ -2097,7 +2097,7 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "503 A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "originalRequest": {
                 "method": "GET",
                 "header": [
@@ -2113,7 +2113,7 @@
                 "url": "{{ops_base_url}}/v1/notifications/problem-events",
                 "description": "List notification problem events"
               },
-              "status": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "code": 503,
               "header": [
                 {
@@ -2279,7 +2279,7 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "503 A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "originalRequest": {
                 "method": "GET",
                 "header": [
@@ -2295,7 +2295,7 @@
                 "url": "{{ops_base_url}}/v1/notifications/problem-events/{{problemEventId}}",
                 "description": "Get a notification problem event"
               },
-              "status": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "code": 503,
               "header": [
                 {
@@ -2587,7 +2587,7 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "503 A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "originalRequest": {
                 "method": "POST",
                 "header": [
@@ -2612,7 +2612,7 @@
                   }
                 }
               },
-              "status": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "code": 503,
               "header": [
                 {
@@ -2904,7 +2904,7 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "503 A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "originalRequest": {
                 "method": "POST",
                 "header": [
@@ -2929,7 +2929,7 @@
                   }
                 }
               },
-              "status": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "code": 503,
               "header": [
                 {
@@ -3221,7 +3221,7 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "503 A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "originalRequest": {
                 "method": "POST",
                 "header": [
@@ -3246,7 +3246,7 @@
                   }
                 }
               },
-              "status": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "code": 503,
               "header": [
                 {
@@ -3538,7 +3538,7 @@
               "body": "{\n  \"detail\": \"string\"\n}"
             },
             {
-              "name": "503 A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "originalRequest": {
                 "method": "POST",
                 "header": [
@@ -3563,7 +3563,7 @@
                   }
                 }
               },
-              "status": "A required dependency is unavailable, including auth_keys_unavailable and store_unavailable",
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
               "code": 503,
               "header": [
                 {
@@ -3695,6 +3695,1022 @@
                 ],
                 "url": "{{ops_base_url}}/v1/operations/summary",
                 "description": "OMS5 operations summary"
+              },
+              "status": "Internal server error.",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "oms5CreateRateCard",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/operations/rate-cards",
+            "description": "OMS5 create client rate card draft",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Rate card draft created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards",
+                "description": "OMS5 create client rate card draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Rate card draft created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"00000000-0000-4000-8000-000000000000\",\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"currency\": \"RUB\",\n  \"status\": \"draft\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"created_at\": \"2026-01-01T00:00:00Z\",\n  \"updated_at\": \"2026-01-01T00:00:00Z\"\n}"
+            },
+            {
+              "name": "401 Missing or invalid bearer token (invalid_token, token_revoked).",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards",
+                "description": "OMS5 create client rate card draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Missing or invalid bearer token (invalid_token, token_revoked).",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 The administrator role is required (administrator_required).",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards",
+                "description": "OMS5 create client rate card draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The administrator role is required (administrator_required).",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "404 The requested user, assignment, period or membership was not found.",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards",
+                "description": "OMS5 create client rate card draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The requested user, assignment, period or membership was not found.",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "422 Request validation failed.",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards",
+                "description": "OMS5 create client rate card draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Request validation failed.",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "500 Internal server error.",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards",
+                "description": "OMS5 create client rate card draft",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Internal server error.",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "oms5UpdateRateCard",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+            "description": "OMS5 update or activate client rate card",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Rate card updated",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Rate card updated",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"00000000-0000-4000-8000-000000000000\",\n  \"client_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"name\": \"string\",\n  \"currency\": \"RUB\",\n  \"status\": \"draft\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"created_at\": \"2026-01-01T00:00:00Z\",\n  \"updated_at\": \"2026-01-01T00:00:00Z\"\n}"
+            },
+            {
+              "name": "401 Missing or invalid bearer token (invalid_token, token_revoked).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Missing or invalid bearer token (invalid_token, token_revoked).",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 The administrator role is required (administrator_required).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The administrator role is required (administrator_required).",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "404 The requested user, assignment, period or membership was not found.",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The requested user, assignment, period or membership was not found.",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "409 active_rate_card_exists",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "active_rate_card_exists",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "422 Request validation failed.",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Request validation failed.",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "500 Internal server error.",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}",
+                "description": "OMS5 update or activate client rate card",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"string\",\n  \"valid_from\": \"2026-01-01\",\n  \"valid_to\": \"2026-01-01\",\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Internal server error.",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "oms5UpsertRateCardLine",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+            "description": "OMS5 upsert client rate card line",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Rate line saved",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Rate line saved",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"00000000-0000-4000-8000-000000000000\",\n  \"card_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": \"string\"\n}"
+            },
+            {
+              "name": "401 Missing or invalid bearer token (invalid_token, token_revoked).",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Missing or invalid bearer token (invalid_token, token_revoked).",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 The administrator role is required (administrator_required).",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The administrator role is required (administrator_required).",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "404 The requested user, assignment, period or membership was not found.",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The requested user, assignment, period or membership was not found.",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "409 rate_card_archived",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "rate_card_archived",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "422 invalid_rate или validation_error",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "invalid_rate или validation_error",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "500 Internal server error.",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/rate-cards/{{cardId}}/lines",
+                "description": "OMS5 upsert client rate card line",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"engagement_type\": \"gph\",\n  \"pay_unit\": \"shift\",\n  \"pay_rate\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Internal server error.",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "oms5UpdateOperationsSettings",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/operations/settings",
+            "description": "OMS5 update global operations settings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cancellation_deadline_hours\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Настройки обновлены",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/settings",
+                "description": "OMS5 update global operations settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"cancellation_deadline_hours\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Настройки обновлены",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"cancellation_deadline_hours\": 1\n}"
+            },
+            {
+              "name": "401 Missing or invalid bearer token (invalid_token, token_revoked).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/settings",
+                "description": "OMS5 update global operations settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"cancellation_deadline_hours\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Missing or invalid bearer token (invalid_token, token_revoked).",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 The administrator role is required (administrator_required).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/settings",
+                "description": "OMS5 update global operations settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"cancellation_deadline_hours\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The administrator role is required (administrator_required).",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "422 invalid_setting",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/settings",
+                "description": "OMS5 update global operations settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"cancellation_deadline_hours\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "invalid_setting",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "500 Internal server error.",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/operations/settings",
+                "description": "OMS5 update global operations settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"cancellation_deadline_hours\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               },
               "status": "Internal server error.",
               "code": 500,
@@ -5392,6 +6408,10 @@
     },
     {
       "key": "problemEventId",
+      "value": ""
+    },
+    {
+      "key": "cardId",
       "value": ""
     }
   ]
