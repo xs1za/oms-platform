@@ -41,7 +41,7 @@ Remove-Item Env:OMS5_TEST_DATABASE_URL
 docker rm -f oms5-ci-test-db
 
 # Platform
-python -m pip install pyyaml pytest
+python -m pip install pyyaml pytest jsonschema==4.23.0 rfc3339-validator==0.1.4
 python -m pip install -r OMS3/requirements.txt
 python platform/scripts/validate_api_registry.py
 python -m pytest platform/tests/unit -q
