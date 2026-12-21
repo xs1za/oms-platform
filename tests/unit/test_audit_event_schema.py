@@ -1,5 +1,6 @@
 import json
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -48,6 +49,26 @@ class AuditEventSchemaTest(unittest.TestCase):
             )
         )
         self.assertEqual(errors, [])
+
+        invalid_events = []
+        missing_problem_id = deepcopy(event)
+        missing_problem_id.update(
+            event_type="problem_event_worker_event",
+            problem_event_id=None,
+            action="dlq",
+        )
+        invalid_events.append(missing_problem_id)
+        wrong_settings_action = deepcopy(event)
+        wrong_settings_action.update(
+            event_type="problem_event_action",
+            problem_event_id="6a9f4a6e-4d14-445b-955c-8c02fca47733",
+        )
+        invalid_events.append(wrong_settings_action)
+
+        validator = Draft202012Validator(schema, format_checker=FormatChecker())
+        for invalid_event in invalid_events:
+            with self.subTest(event_type=invalid_event["event_type"]):
+                self.assertTrue(list(validator.iter_errors(invalid_event)))
 
 
 if __name__ == "__main__":
