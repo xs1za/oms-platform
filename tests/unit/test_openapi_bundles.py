@@ -33,6 +33,83 @@ class OpenApiBundleTest(unittest.TestCase):
         self.assertEqual(operation["security"], [{"bearerAuth": []}])
         self.assertIn("401", operation["responses"])
 
+    def test_generated_public_and_ops_bundles_cover_pwa_routes(self):
+        contracts = ROOT / "platform" / "contracts"
+        public = json.loads((contracts / "openapi_oms_public.json").read_text(encoding="utf-8"))
+        ops = json.loads((contracts / "openapi_oms_ops.json").read_text(encoding="utf-8"))
+        public_collection = json.loads(
+            (contracts / "postman_oms_public_collection.json").read_text(encoding="utf-8")
+        )
+        ops_collection = json.loads(
+            (contracts / "postman_oms_ops_collection.json").read_text(encoding="utf-8")
+        )
+
+        public_paths = set(public["paths"])
+        for path in (
+            "/v1/auth/registration",
+            "/v1/auth/refresh",
+            "/v1/auth/password-reset/requests",
+            "/v1/auth/password-reset/confirm",
+            "/v1/auth/me",
+            "/v1/auth/logout",
+            "/v1/me/performer-profile",
+            "/v1/me/documents",
+            "/v1/me/identifiers/{identifierType}",
+            "/v1/me/performer-profile/engagement-type",
+            "/v1/bookings",
+            "/v1/bookings/{bookingId}",
+            "/v1/bookings/{bookingId}/cancel",
+            "/v1/notification-channels",
+            "/v1/offer-links/{token}",
+            "/v1/webhooks/telegram",
+        ):
+            self.assertIn(path, public_paths)
+
+        for path in (
+            "/v1/users",
+            "/v1/operations",
+            "/v1/reports/problem-events",
+            "/v1/auth/verify",
+            "/v1/auth/service-token",
+            "/v1/internal/shifts",
+            "/v1/performers",
+            "/v1/notification-settings",
+        ):
+            self.assertNotIn(path, public_paths)
+
+        self.assertIn("/v1/notification-settings", ops["paths"])
+        self.assertTrue(
+            {"get", "patch"}.issubset(ops["paths"]["/v1/notification-settings"])
+        )
+
+        def requests(collection):
+            result = []
+            for folder in collection["item"]:
+                for item in folder.get("item", []):
+                    request = item.get("request", {})
+                    url = request.get("url", "")
+                    if isinstance(url, dict):
+                        url = url.get("raw", "")
+                    result.append((request.get("method", "").lower(), url))
+            return result
+
+        public_requests = requests(public_collection)
+        for path in (
+            "/v1/auth/registration",
+            "/v1/me/performer-profile",
+            "/v1/bookings",
+            "/v1/notification-channels",
+            "/v1/offer-links/{{token}}",
+            "/v1/webhooks/telegram",
+        ):
+            self.assertTrue(any(path in url for _, url in public_requests), path)
+        self.assertTrue(any(method == "get" and "/v1/offer-links/" in url for method, url in public_requests))
+        self.assertFalse(any("/v1/notification-settings" in url for _, url in public_requests))
+
+        ops_requests = requests(ops_collection)
+        self.assertTrue(any(method == "get" and "/v1/notification-settings" in url for method, url in ops_requests))
+        self.assertTrue(any(method == "patch" and "/v1/notification-settings" in url for method, url in ops_requests))
+
     def write_spec(self, path: Path, paths: dict):
         payload = {
             "openapi": "3.1.0",

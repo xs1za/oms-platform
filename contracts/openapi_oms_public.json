@@ -9242,6 +9242,230 @@
           }
         }
       },
+      "NotificationSettingEditable": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "value",
+          "default_value",
+          "type",
+          "editable",
+          "source",
+          "apply_mode",
+          "apply_comment",
+          "constraints",
+          "updated_at",
+          "updated_by"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "NOTIFICATION_STATS_MIN_SAMPLE"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "default_value": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "integer",
+              "string"
+            ]
+          },
+          "editable": {
+            "type": "boolean",
+            "const": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "override",
+              "default"
+            ]
+          },
+          "apply_mode": {
+            "type": "string",
+            "enum": [
+              "runtime",
+              "next_run"
+            ]
+          },
+          "apply_comment": {
+            "type": "string"
+          },
+          "constraints": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "NotificationSettingReadOnly": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "value",
+          "default_value",
+          "type",
+          "editable",
+          "source",
+          "apply_mode",
+          "apply_comment"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "NOTIFICATION_STATS_RECALC_SCHEDULE"
+          },
+          "value": {
+            "type": "string",
+            "example": "0 4 * * *"
+          },
+          "default_value": {
+            "type": "string",
+            "example": "0 4 * * *"
+          },
+          "type": {
+            "type": "string",
+            "const": "cron"
+          },
+          "editable": {
+            "type": "boolean",
+            "const": false
+          },
+          "source": {
+            "type": "string",
+            "const": "default"
+          },
+          "apply_mode": {
+            "type": "string",
+            "const": "kubernetes_manifest"
+          },
+          "apply_comment": {
+            "type": "string"
+          }
+        }
+      },
+      "NotificationSettingSecret": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "value",
+          "configured",
+          "type",
+          "editable",
+          "apply_mode",
+          "apply_comment"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "TELEGRAM_BOT_TOKEN"
+          },
+          "value": {
+            "type": "null"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "const": "secret"
+          },
+          "editable": {
+            "type": "boolean",
+            "const": false
+          },
+          "apply_mode": {
+            "type": "string",
+            "const": "secret_restart"
+          },
+          "apply_comment": {
+            "type": "string"
+          }
+        }
+      },
+      "NotificationSettingItem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotificationSettingEditable"
+          },
+          {
+            "$ref": "#/components/schemas/NotificationSettingReadOnly"
+          },
+          {
+            "$ref": "#/components/schemas/NotificationSettingSecret"
+          }
+        ]
+      },
+      "NotificationSettingsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationSettingItem"
+            }
+          }
+        }
+      },
+      "NotificationSettingsPatch": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "example": {
+          "NOTIFICATION_STATS_RECALC_BATCH": 200,
+          "NOTIFICATION_STATS_MIN_SAMPLE": 5
+        }
+      },
       "ClientCreate": {
         "type": "object",
         "required": [
@@ -11856,6 +12080,11 @@
     {
       "name": "notification_channels",
       "description": "OMS4 performer notification channels and Telegram binding.",
+      "x-oms-owner": "OMS4"
+    },
+    {
+      "name": "notification_settings",
+      "description": "OMS4 notification delivery settings administration.",
       "x-oms-owner": "OMS4"
     },
     {

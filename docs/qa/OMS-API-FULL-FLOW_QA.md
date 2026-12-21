@@ -20,11 +20,11 @@
 | OMS1 Auth Service | 9 | 7 | 2 | 3 |
 | OMS2 Employee Service | 22 | 0 | 0 | 3 |
 | OMS3 Report Service | 4 | 6 | 0 | 3 |
-| OMS4 Notification Service | 9 | 6 | 0 | 3 |
+| OMS4 Notification Service | 9 | 8 | 0 | 3 |
 | OMS5 Operations Service | 19 | 5 | 5 | 6 |
-| **Всего** | **63** | **24** | **7** | **18** |
+| **Всего** | **63** | **26** | **7** | **18** |
 
-Актуальные Postman-коллекции содержат 87 запросов: 63 public и 24 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 112 QA ID, но не 112 запросов Postman.
+Актуальные Postman-коллекции содержат 89 запросов: 63 public и 26 ops. Сценарий также проверяет семь внутренних endpoint-ов прямым вызовом и 18 health QA ID. Итого 114 QA ID, но не 114 запросов Postman.
 
 Внутренние вызовы: AUTH-05, AUTH-06, OPS-09, OPS-17, OPS-20, OPS-21, OPS-22. Их нет в public/ops-коллекциях; вызывайте их через port-forward. Health probes также не входят в коллекции.
 
@@ -38,7 +38,7 @@
 | `platform/contracts/openapi_oms_public.json` | текущий public OpenAPI-контракт |
 | `platform/contracts/openapi_oms_ops.json` | текущий ops OpenAPI-контракт |
 | `platform/contracts/postman_oms_public_collection.json` | public Postman-коллекция, 63 запроса |
-| `platform/contracts/postman_oms_ops_collection.json` | ops Postman-коллекция, 24 запроса |
+| `platform/contracts/postman_oms_ops_collection.json` | ops Postman-коллекция, 26 запросов |
 | `platform/contracts/postman_oms_microservices_collection.json` | legacy-коллекция; единственный источник запроса `OMS1 service token` для AUTH-05 |
 | `platform/scripts/generate_openapi_bundles.py` | сборка public/ops OpenAPI и Postman-коллекций |
 | `platform/docs/qa/OMS5-INT-0003_QA_shifts_import.md` | сброс dev-контура и импорт операторов, исполнителей, клиентов и смен |
@@ -2567,6 +2567,22 @@ oms4FollowOfferLink
 ```text
 oms4ConfirmOfferLink
 ```
+
+#### OMS4 ops: настройки доставки уведомлений
+
+- `oms4ListNotificationSettings` — `GET /v1/notification-settings`, эффективные значения настроек доставки: значение, default, источник, режим применения и ограничения.
+
+```text
+oms4ListNotificationSettings
+```
+
+- `oms4PatchNotificationSettings` — `PATCH /v1/notification-settings`, атомарное обновление overrides редактируемых настроек. Значение `null` удаляет override и возвращает default.
+
+```text
+oms4PatchNotificationSettings
+```
+
+Оба запроса требуют operator JWT в `Authorization: Bearer {{access_token}}`. `GET` разрешён ролям manager, supervisor и administrator, `PATCH` — только administrator. Read-only настройки, секреты и расписание CronJob изменить нельзя; неизвестный ключ или значение вне ограничений дают `422`. После `PATCH` проверьте audit-событие и повторите `GET`.
 
 #### OMS5: каталог смен, бронирования и корректировки
 
