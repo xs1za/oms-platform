@@ -35,15 +35,15 @@
     },
     "event_type": {
       "type": "string",
-      "enum": ["problem_event_action", "problem_event_worker_event"]
+      "enum": ["problem_event_action", "problem_event_worker_event", "notification_settings.updated"]
     },
     "service": {
       "type": "string",
       "enum": ["OMS3", "OMS4"]
     },
     "problem_event_id": {
-      "type": "string",
-      "format": "uuid"
+      "type": ["string", "null"],
+      "description": "UUID of the source problem event, or null for service-level audit events such as notification settings updates."
     },
     "correlation_id": {
       "type": ["string", "null"],
@@ -62,7 +62,7 @@
     },
     "action": {
       "type": ["string", "null"],
-      "enum": ["reprocess", "ignore", "manual_review", "dlq", null]
+      "enum": ["reprocess", "ignore", "manual_review", "dlq", "notification_settings.updated", null]
     },
     "action_status": {
       "type": "string",
@@ -97,5 +97,33 @@
       "type": "string",
       "format": "date-time"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"event_type": {"const": "notification_settings.updated"}},
+        "required": ["event_type"]
+      },
+      "then": {
+        "properties": {
+          "problem_event_id": {"type": "null"},
+          "action": {"const": "notification_settings.updated"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {"enum": ["problem_event_action", "problem_event_worker_event"]}
+        },
+        "required": ["event_type"]
+      },
+      "then": {
+        "properties": {
+          "problem_event_id": {"type": "string", "format": "uuid"},
+          "action": {"enum": ["reprocess", "ignore", "manual_review", "dlq", null]}
+        }
+      }
+    }
+  ]
 }
