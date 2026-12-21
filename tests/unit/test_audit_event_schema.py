@@ -50,24 +50,31 @@ class AuditEventSchemaTest(unittest.TestCase):
         )
         self.assertEqual(errors, [])
 
-        invalid_events = []
-        missing_problem_id = deepcopy(event)
-        missing_problem_id.update(
+        validator = Draft202012Validator(schema, format_checker=FormatChecker())
+        invalid_events = {
+            "worker_missing_problem_event_id": deepcopy(event),
+            "problem_event_with_settings_action": deepcopy(event),
+            "settings_with_problem_event_id": deepcopy(event),
+            "settings_with_reprocess_action": deepcopy(event),
+            "settings_with_dlq_action": deepcopy(event),
+        }
+        invalid_events["worker_missing_problem_event_id"].update(
             event_type="problem_event_worker_event",
             problem_event_id=None,
             action="dlq",
         )
-        invalid_events.append(missing_problem_id)
-        wrong_settings_action = deepcopy(event)
-        wrong_settings_action.update(
+        invalid_events["problem_event_with_settings_action"].update(
             event_type="problem_event_action",
             problem_event_id="6a9f4a6e-4d14-445b-955c-8c02fca47733",
         )
-        invalid_events.append(wrong_settings_action)
+        invalid_events["settings_with_problem_event_id"].update(
+            problem_event_id="6a9f4a6e-4d14-445b-955c-8c02fca47733",
+        )
+        invalid_events["settings_with_reprocess_action"].update(action="reprocess")
+        invalid_events["settings_with_dlq_action"].update(action="dlq")
 
-        validator = Draft202012Validator(schema, format_checker=FormatChecker())
-        for invalid_event in invalid_events:
-            with self.subTest(event_type=invalid_event["event_type"]):
+        for name, invalid_event in invalid_events.items():
+            with self.subTest(case=name):
                 self.assertTrue(list(validator.iter_errors(invalid_event)))
 
 
