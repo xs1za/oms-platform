@@ -3578,6 +3578,411 @@
       ]
     },
     {
+      "name": "notification_settings",
+      "item": [
+        {
+          "name": "oms4ListNotificationSettings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notification-settings",
+            "description": "List OMS4 notification delivery settings"
+          },
+          "response": [
+            {
+              "name": "200 Effective notification settings",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "List OMS4 notification delivery settings"
+              },
+              "status": "Effective notification settings",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"items\": [\n    {\n      \"key\": \"NOTIFICATION_STATS_MIN_SAMPLE\",\n      \"value\": 1,\n      \"default_value\": 1,\n      \"type\": \"integer\",\n      \"editable\": true,\n      \"source\": \"override\",\n      \"apply_mode\": \"runtime\",\n      \"apply_comment\": \"string\",\n      \"constraints\": {},\n      \"updated_at\": \"2026-01-01T00:00:00Z\",\n      \"updated_by\": \"string\"\n    }\n  ]\n}"
+            },
+            {
+              "name": "401 Missing or invalid bearer token (invalid_token, token_revoked).",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "List OMS4 notification delivery settings"
+              },
+              "status": "Missing or invalid bearer token (invalid_token, token_revoked).",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 The administrator role is required (administrator_required).",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "List OMS4 notification delivery settings"
+              },
+              "status": "The administrator role is required (administrator_required).",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "500 Internal server error.",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "List OMS4 notification delivery settings"
+              },
+              "status": "Internal server error.",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "List OMS4 notification delivery settings"
+              },
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
+              "code": 503,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "oms4PatchNotificationSettings",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{ops_base_url}}/v1/notification-settings",
+            "description": "Update OMS4 notification delivery settings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 Effective notification settings after applying the patch",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "Update OMS4 notification delivery settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Effective notification settings after applying the patch",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"items\": [\n    {\n      \"key\": \"NOTIFICATION_STATS_MIN_SAMPLE\",\n      \"value\": 1,\n      \"default_value\": 1,\n      \"type\": \"integer\",\n      \"editable\": true,\n      \"source\": \"override\",\n      \"apply_mode\": \"runtime\",\n      \"apply_comment\": \"string\",\n      \"constraints\": {},\n      \"updated_at\": \"2026-01-01T00:00:00Z\",\n      \"updated_by\": \"string\"\n    }\n  ]\n}"
+            },
+            {
+              "name": "401 Missing or invalid bearer token (invalid_token, token_revoked).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "Update OMS4 notification delivery settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Missing or invalid bearer token (invalid_token, token_revoked).",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "403 The administrator role is required (administrator_required).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "Update OMS4 notification delivery settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The administrator role is required (administrator_required).",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "422 Request validation failed.",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "Update OMS4 notification delivery settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Request validation failed.",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "500 Internal server error.",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "Update OMS4 notification delivery settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Internal server error.",
+              "code": 500,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            },
+            {
+              "name": "503 The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  }
+                ],
+                "url": "{{ops_base_url}}/v1/notification-settings",
+                "description": "Update OMS4 notification delivery settings",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"NOTIFICATION_STATS_RECALC_BATCH\": 200,\n  \"NOTIFICATION_STATS_MIN_SAMPLE\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "The SMS provider or OMS2 registration service is unavailable (sms_provider_unavailable, people_service_unavailable).",
+              "code": 503,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"string\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "operations",
       "item": [
         {
