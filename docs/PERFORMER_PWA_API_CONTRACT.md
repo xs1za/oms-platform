@@ -304,6 +304,7 @@ manual_adjustment -> rating = rating - applied_delta_prev + applied_delta_new
 
 | Метод | Путь | Auth | Успех |
 | --- | --- | --- | --- |
+| POST | `/v1/auth/token` | anonymous | 200 |
 | POST | `/v1/auth/registration/phone-verifications` | anonymous | 202 |
 | POST | `/v1/auth/registration/phone-verifications/{challenge_id}/confirm` | anonymous | 200 |
 | POST | `/v1/auth/registration` | anonymous + ticket | 201 |
@@ -312,6 +313,29 @@ manual_adjustment -> rating = rating - applied_delta_prev + applied_delta_new
 | GET | `/v1/auth/me` | Bearer | 200 |
 | POST | `/v1/auth/password-reset/requests` | anonymous | 202 |
 | POST | `/v1/auth/password-reset/confirm` | anonymous | 204 |
+
+Вход:
+
+```json
+POST /v1/auth/token
+Content-Type: application/json
+
+{"username": "ivan.petrov", "password": "S3cure-pass"}
+```
+
+`username` принимает логин или телефон в формате E.164. Успешный ответ возвращает `200 OK`, `Cache-Control: no-store` и:
+
+```json
+{
+  "access_token": "<access-token>",
+  "token_type": "bearer",
+  "expires_at": "2026-12-24T18:00:00Z",
+  "refresh_token": null,
+  "refresh_expires_at": null
+}
+```
+
+`access_token`, `token_type` и `expires_at` обязательны. `refresh_token` и `refresh_expires_at` — опциональные nullable поля. Неверные учётные данные возвращают `401` с `detail.code = "invalid_token"`. Превышение username rate limit возвращает `429` с `Retry-After`; неизвестные и существующие username обрабатываются одинаково. Недоступность Redis username rate limit возвращает `503`; IP limit Gateway продолжает действовать. Ответ `429`, созданный Gateway IP limit, не обещает браузеру доступность `Retry-After`.
 
 Старт верификации:
 
@@ -464,6 +488,15 @@ GET /v1/me/performer-profile
 Причины отказа: `profile_incomplete`, `documents_pending`, `documents_rejected`, `engagement_type_not_verified`, `medical_book_missing`, `account_blocked`, `rating_blocked`.
 
 Документ принимается в формате текущего `DocumentCreate` OMS2: `document_type`, `passport_kind`, `issuing_country_code`, `document_number`, `issued_at`, `valid_from`, `valid_to`, `is_primary`. Сканы не передаются: OMS2 хранит только метаданные и зашифрованный номер. Проверку выполняет оператор.
+
+Значения перечислений:
+
+| Enum | Допустимые значения |
+| --- | --- |
+| `document_type` | `passport`, `name_change_certificate` |
+| `passport_kind` | `national`, `foreign`, `other` |
+| `identifier_type` | `inn`, `snils` |
+| `engagement_type` | `self_employed`, `gph` |
 
 ### 4.3. Каталог (OMS5)
 
@@ -946,6 +979,44 @@ PATCH /v1/notification-settings
 - Ответ `GET`/`PATCH` не раскрывает значения секретов, не содержит JWT и заголовков авторизации; аудит пишет только несекретные старые/новые значения.
 - Ошибки: `401 invalid_token`, `403 operator_role_required` (GET без роли), `403 administrator_role_required` (PATCH без роли `administrator`), `422 empty_patch`, `422 unknown_setting`, `422 setting_not_editable`, `422 invalid_setting` с `detail.field`.
 - Фактическое состояние хранится в таблице OMS4 `notification_settings` (только переопределения несекретных ключей); отсутствие строки означает значение по умолчанию из ENV/ConfigMap или кода.
+
+### 4.12. Публичная страница оффера и capability URL
+
+Публичная страница оффера принадлежит PWA. Маршрут документа:
+
+```text
+/shift-offers#/v1/shift-offers/{token}
+```
+
+OMS5 задаёт base URL `https://pwa.<environment>/shift-offers#`; существующий генератор добавляет `/v1/shift-offers/{token}` после `#`. OMS4 добавляет tracking-параметр `track` перед fragment. Браузер запрашивает HTML `/shift-offers`; fragment не передаётся Gateway или nginx. PWA читает capability path из fragment и `track` из query string, затем вызывает API.
+
+| Действие | Метод и путь API | Auth |
+| --- | --- | --- |
+| Получить оффер | `GET /v1/shift-offers/{token}` | anonymous capability token |
+| Зафиксировать просмотр | `POST /v1/shift-offers/{token}/viewed` | anonymous capability token |
+| Подтвердить tracking переход | `POST /v1/offer-links/{token}/confirm` | anonymous tracking token |
+| Принять оффер | `POST /v1/shift-offers/{token}/accept` | anonymous capability token |
+| Отклонить оффер | `POST /v1/shift-offers/{token}/decline` | anonymous capability token |
+
+При загрузке страницы PWA выполняет `viewed` один раз. `confirm` отправляется только если присутствует query parameter `track`; повторный запрос `confirm` идемпотентен. Ни один запрос публичной страницы не передаёт заголовок `Authorization`.
+
+Ответ `GET /v1/shift-offers/{token}` содержит `offer.expires_at` и проекцию `PublicOfferShift`. Публичная проекция содержит только следующие поля:
+
+```json
+{
+  "starts_at": "2026-12-24T18:00:00Z",
+  "ends_at": "2026-12-25T02:00:00Z",
+  "timezone": "Europe/Moscow",
+  "client": {"name": "Клиент", "object_name": "Склад № 3"},
+  "location": {"address": "ул. Примерная, 1", "city": "Москва", "country_code": "RU"},
+  "pay": {"rate": "4000.00", "currency": "RUB", "unit": "shift", "total": "4000.00"},
+  "on_site_contact": null
+}
+```
+
+`on_site_contact` обязательно присутствует в `PublicOfferShift` и всегда равен `null`. Публичная проекция не содержит иных полей внутренней модели `Shift`. В авторизованном `GET /v1/shifts/{shift_id}` схема `CatalogShiftDetail` сохраняет существующий состав полей и обязательное nullable поле `on_site_contact`: оно равно `null` до подтверждённой брони текущего исполнителя и содержит контакт после подтверждения такой брони.
+
+Успешные действия accept/decline возвращают актуальный `PublicOffer`; недоступность оффера следует существующим кодам `available`/reason из §3.4. `409` при проигрыше конкурентной брони показывает состояние недоступного оффера. Страница устанавливает `Referrer-Policy: no-referrer` и `noindex`; capability и tracking tokens не включаются в telemetry или client error messages.
 ## 5. Изменения данных
 
 | Сервис | Объект | Изменение |
@@ -1003,6 +1074,7 @@ INFRA-OPS-0011 не зависит от готовности OMS4: маршру�
 
 - Существующий поток офферов и операторские endpoints не меняют контракт.
 - Anonymous capability-ссылки `/v1/shift-offers/{token}` продолжают работать.
+- Публичный ответ `GET /v1/shift-offers/{token}` использует allowlist `PublicOfferShift` и всегда содержит `on_site_contact: null`; `CatalogShiftDetail` содержит обязательное nullable поле и раскрывает контакт только после подтверждённой брони текущего исполнителя.
 - Публичный каталог не раскрывает контакты клиента и персональные данные.
 - Оффер не резервирует смену; это фиксируется в тексте уведомления и в UI.
 - Идемпотентность обязательна для создания и отмены брони.
@@ -1179,3 +1251,4 @@ INFRA-OPS-0011 не зависит от готовности OMS4: маршру�
 | 2026-12-16 | Отсутствие клиентского табеля к дедлайну переведено из неявки исполнителя в риск платформы. Смена закрывается с `failure_reason = 'client_timesheet_missing'`; назначение остаётся `completed`, рейтинг получает `+0.20`, создаётся `performer_payables` (`owed`, сумма из снапшота `pay_total`). `absence_pending_review` и штраф не применяются; отчёт OMS3 показывает исполнителя, сумму и статус выплаты. |
 | 2026-12-16 | Рейтинг каналов доставки пересчитывается один раз в сутки отдельным CronJob OMS4; доставки и ответы только помечают строки, ранжирование использует последний суточный снимок; задержка изменения запасного канала — до следующего суточного пересчёта. |
 | 2026-12-16 | Добавлен ops API OMS4 `/v1/notification-settings`: `GET` для просмотра действующих значений и `PATCH` для администратора; ответ содержит `apply_mode` и `apply_comment`, таблица `notification_settings` хранит только переопределения несекретных настроек, секреты и расписание CronJob доступны только для просмотра. Задача `OMS4-BACK-0007`, маршрут gateway — `INFRA-OPS-0011`. |
+| 2026-12-24 | Синхронизированы login contract, enum values и публичная страница capability-оффера: добавлен §4.12, определены `PublicOfferShift` и nullable `on_site_contact`, tracking confirm привязан к наличию `track`. |
