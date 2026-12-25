@@ -32,6 +32,9 @@ spec:
       - "http://ops.oms.test:8088"
       - "http://localhost:8090"
       - "http://127.0.0.1:8090"
+      - "https://pwa.oms.test"
+      - "https://pwa.stg.oms.it-spectr.com"
+      - "https://pwa.oms.it-spectr.com"
     allowMethods:
       - GET
       - POST
