@@ -12,6 +12,7 @@ Gateway API — стандартный механизм маршрутизаци
 | `platform/k8s/gateway/httproutes.yaml`          | API/Ops `HTTPRoute` и инфраструктурные UI                |
 | `platform/k8s/gateway/securitypolicy-cors.yaml` | CORS для public anonymous и ops routes                   |
 | `platform/k8s/gateway/securitypolicy-jwt.yaml`  | JWT и CORS для защищённых public routes                  |
+| `platform/scripts/ensure_kind_gateway_tls.ps1`   | Выпуск и установка kind TLS Secret через `mkcert`         |
 
 В `platform/k8s/kind-cluster.yaml` настроены `extraPortMappings`: хост-порты 80/443 ведут на NodePort 30080/30443 и слушают только `127.0.0.1`. Это требование Envoy Gateway: kind не выдает адрес для сервисов типа `LoadBalancer`.
 
@@ -53,9 +54,14 @@ kubectl wait -n envoy-gateway-system --for=condition=Available deployment/envoy-
 
 ```powershell
 kubectl apply -f platform/k8s/namespace.yaml
+./platform/scripts/ensure_kind_gateway_tls.ps1
 kubectl apply -f platform/k8s/gateway/
 kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
 ```
+
+Скрипт устанавливает локальный CA `mkcert`, выпускает сертификат для `*.oms.test` и `oms.test`, создаёт/обновляет Secret `oms/oms-gateway-tls`, затем удаляет временные PEM-файлы. Команда требует `mkcert`, `kubectl` и доступ к целевому kind cluster. До запуска проверьте `kubectl config current-context`; сертификат доверяется только машине, где установлен CA.
+
+`Gateway oms-gateway` имеет HTTP listener на 80 и HTTPS listener на 443. HTTPS listener использует Secret `oms-gateway-tls`; в kind порт 443 проброшен на NodePort 30443. HTTP listener сохраняется без redirect для legacy API-клиентов. HTTPRoute `performer-pwa` прикреплён только к HTTPS listener.
 
 ### 4. Проверка
 
@@ -83,6 +89,7 @@ kubectl describe -n oms httproute.gateway.networking.k8s.io/oms-api-anonymous
 
 ```powershell
 curl.exe -i -H "Host: api.oms.test" http://localhost/health
+curl.exe -i --resolve pwa.oms.test:443:127.0.0.1 https://pwa.oms.test/healthz
 curl.exe -i -H "Host: api.oms.test" http://localhost/v1/people
 curl.exe -i -H "Host: ops.oms.test" http://localhost/oms1/health
 curl.exe -i -H "Host: prometheus.oms.local" http://localhost/
@@ -96,6 +103,7 @@ curl.exe -i -H "Host: mailhog.oms.local" http://localhost/
 | Запрос                     | Ответ                                                   |
 | -------------------------- | ------------------------------------------------------- |
 | `api.oms.test/health`      | `200`, `{"status":"ok","service":"OMS1"}`               |
+| `https://pwa.oms.test/healthz` | `200` от PWA Service через TLS listener с доверенным сертификатом `mkcert` |
 | `api.oms.test/v1/people`   | `401`, `Jwt is missing` — маршрут защищён JWT-политикой |
 | `ops.oms.test/oms1/health` | `200`, `{"status":"ok","service":"OMS1"}`               |
 | `prometheus.oms.local/`    | `302`, `location: /graph`                               |
@@ -124,6 +132,7 @@ curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088
 | ------------------- | -------------- | ------------------------------------------------------------------------------------------------- |
 | `oms-api-anonymous` | `api.oms.test` | `/v1/auth/token`, `/v1/auth/registration`, `/v1/auth/refresh`, `/v1/auth/password-reset`, `/v1/offer-links`, `/v1/webhooks/telegram`, `/v1/shift-offers`, `/health` |
 | `oms-ops`           | `ops.oms.test` | операторские `/v1/...`, включая `/v1/notification-settings`, и `/health`                          |
+| `performer-pwa`     | `pwa.oms.test` | SPA на HTTPS listener, backend `pwa:80`; CSP/HSTS/X-Content-Type-Options задаются Gateway |
 
 `allowOrigins` перечисляет origin явно. Wildcard `*` несовместим с `allowCredentials: true`, поэтому каждый адрес страницы указан отдельно:
 
@@ -137,10 +146,13 @@ curl.exe -i -X OPTIONS -H "Host: api.oms.test" -H "Origin: http://localhost:8088
 | `http://api.oms.test:8089` | ops    | `http://api.oms.test:8089/` |
 | `http://localhost:8090`    | PWA исполнителя | `http://localhost:8090/` |
 | `http://127.0.0.1:8090`    | PWA исполнителя | `http://127.0.0.1:8090/` |
+| `https://pwa.oms.test`     | PWA исполнителя | `https://pwa.oms.test/` |
+| `https://pwa.stg.oms.it-spectr.com` | PWA исполнителя | `https://pwa.stg.oms.it-spectr.com/` |
+| `https://pwa.oms.it-spectr.com` | PWA исполнителя | `https://pwa.oms.it-spectr.com/` |
 
 Origin — это схема, host и порт страницы, а не адрес API. Public UI на порту 8088 вызывает `http://api.oms.test`, ops UI на порту 8089 вызывает `http://ops.oms.test`. Адреса `http://api.oms.test:8088` и `http://ops.oms.test:8089` в `allowOrigins` не входят; nginx отдаёт для них `404` уже на странице UI, поэтому запрос с таким origin не возникает.
 
-Защищённые маршруты `oms-api` используют отдельную CORS-конфигурацию в `securitypolicy-jwt.yaml`. Там разрешены `http://localhost:8088`, `http://127.0.0.1:8088`, `http://ops.oms.test:8088`, `http://localhost:8090` и `http://127.0.0.1:8090`; ops UI на порту 8089 к защищённым public routes не обращается. В той же политике `exposeHeaders` открывает браузеру PWA заголовки `X-Next-Cursor` и `Location`: первый отдают `GET /v1/shifts/available` и `GET /v1/bookings`, второй — `POST /v1/shifts/{shift_id}/bookings`.
+Защищённые маршруты `oms-api` используют отдельную CORS-конфигурацию в `securitypolicy-jwt.yaml`. Там разрешены legacy origins, локальная PWA на `http://localhost:8090` и `http://127.0.0.1:8090`, а также HTTPS PWA origins kind, staging и production. `exposeHeaders` открывает браузеру `X-Next-Cursor`, `Location` и OMS1 username-limit `Retry-After`. Gateway-generated `429` не обещает браузерно-читаемый `Retry-After`.
 
 CORS не защищает ресурсы. Это правило браузера: сервер сообщает, каким страницам разрешено читать ответ. `curl` заголовки CORS игнорирует, поэтому проверка через `curl` показывает только конфигурацию, а не права доступа. На защищённом `oms-api` доступ ограничивает JWT-политика; `oms-api-anonymous` JWT не проверяет. `oms-ops` не проверяет JWT на Gateway, но сервисы OMS3 и OMS4 в режиме `OPS_AUTH_MODE=oms1_jwt` проверяют Bearer по JWKS OMS1.
 

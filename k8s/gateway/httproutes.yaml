@@ -566,3 +566,34 @@ spec:
     - backendRefs:
         - name: mailhog
           port: 8025
+---
+# PWA is exposed only through the HTTPS listener.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: performer-pwa
+  namespace: oms
+spec:
+  parentRefs:
+    - name: oms-gateway
+      sectionName: https
+  hostnames:
+    - pwa.oms.test
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.oms.test; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+              - name: Strict-Transport-Security
+                value: "max-age=31536000"
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
+        - name: pwa
+          port: 80

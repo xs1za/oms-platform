@@ -27,6 +27,8 @@ spec:
               ports:
                 - port: 80
                   nodePort: 30080
+                - port: 443
+                  nodePort: 30443
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
@@ -44,6 +46,19 @@ spec:
     - name: http
       protocol: HTTP
       port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      hostname: "*.oms.test"
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: oms-gateway-tls
       allowedRoutes:
         namespaces:
           from: Same
