@@ -285,6 +285,42 @@ data:
             annotations:
               summary: OpenSearch JVM heap usage is above 85 percent
               description: The OpenSearch JVM is under memory pressure.
+  redis-login-rate-limit.yml: |
+    groups:
+      - name: oms1-login-rate-limit-redis
+        rules:
+          - alert: Oms1LoginRateLimitRedisUnavailable
+            expr: up{kubernetes_service="oms1-login-rate-limit-redis-metrics"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: OMS1 login rate-limit Redis metrics are unavailable
+              description: Prometheus cannot scrape the Redis exporter for one minute; OMS1 login is expected to fail closed.
+          - alert: Oms1LoginRateLimitRedisMemoryHigh
+            expr: redis_memory_used_bytes{kubernetes_service="oms1-login-rate-limit-redis-metrics"} / redis_memory_max_bytes{kubernetes_service="oms1-login-rate-limit-redis-metrics"} > 0.8
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: OMS1 login rate-limit Redis memory usage is above 80 percent
+              description: Redis memory pressure may reject login counter writes with noeviction policy.
+          - alert: Oms1LoginRateLimitRedisWriteRejected
+            expr: increase(redis_errors_total{err="OOM",kubernetes_service="oms1-login-rate-limit-redis-metrics"}[5m]) > 0 or increase(redis_commands_rejected_calls_total{kubernetes_service="oms1-login-rate-limit-redis-metrics"}[5m]) > 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: OMS1 login rate-limit Redis rejected writes
+              description: Redis reported an out-of-memory error or rejected a command; OMS1 login rate limit may return 503.
+          - alert: Oms1LoginRateLimitRedisEvictions
+            expr: increase(redis_evicted_keys_total{kubernetes_service="oms1-login-rate-limit-redis-metrics"}[5m]) > 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: OMS1 login rate-limit Redis evicted keys
+              description: Active login rate-limit counters may have been removed before their TTL expired.
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

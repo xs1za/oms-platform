@@ -139,6 +139,7 @@ if (-not (Test-Path -LiteralPath $envFile)) {
 # OMS1
 POSTGRES_PASSWORD=change-me-oms1-postgres-password
 ADMIN_INITIAL_PASSWORD=change-me-admin-password
+REDIS_PASSWORD=change-me-oms1-login-rate-limit-redis-password
 
 # OMS2
 OMS2_SECRET_KEY=change-me-oms2-secret-key
@@ -311,6 +312,8 @@ $infraImages = @(
     "tchiotludo/akhq:0.25.1"
     "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0"
     "apache/kafka:3.7.0"
+    "redis:7.4.2-alpine"
+    "oliver006/redis_exporter:v1.67.0"
 )
 foreach ($image in $infraImages) {
     docker pull $image
@@ -424,7 +427,7 @@ kubectl -n oms rollout status deployment/audit-consumer --timeout=180s
 
 ### 3.8. Создать Kubernetes Secrets OMS
 
-Секреты создаются из `.env.k8s.oms1`. Команды используют функцию `Get-OmsEnvValue` из раздела 3.2; если вы начали новую сессию PowerShell, определите её снова.
+Секреты создаются из `.env.k8s.oms1`. Команды используют функцию `Get-OmsEnvValue` из раздела 3.2; если вы начали новую сессию PowerShell, определите её снова. Параметры Redis username rate limit и действия при outage описаны в `platform/docs/OMS1_LOGIN_RATE_LIMIT_REDIS_RUNBOOK.md`.
 
 Скопируйте функцию в текущее окно и убедитесь, что она доступна:
 
@@ -488,6 +491,14 @@ $oms5PasswordForUrl = [Uri]::EscapeDataString($oms5PostgresPassword)
 .\platform\scripts\ensure-oms1-jwt-key.ps1 -EnvFile "D:\ProjectsDocker\extrawork\.env.k8s.oms1"
 kubectl -n oms create secret generic oms1-secret --from-env-file "D:\ProjectsDocker\extrawork\.env.k8s.oms1" --dry-run=client -o yaml | kubectl apply -f -
 
+# Отдельная Redis Secret: в Redis pod и exporter передаётся только REDIS_PASSWORD.
+$redisRateLimitPassword = Get-OmsEnvValue "REDIS_PASSWORD"
+kubectl -n oms create secret generic oms1-login-rate-limit-redis `
+  --from-literal=REDIS_PASSWORD="$redisRateLimitPassword" `
+  --dry-run=client -o yaml | kubectl apply -f -
+Remove-Variable redisRateLimitPassword
+kubectl apply -f platform/k8s/redis-login-rate-limit.yaml
+
 kubectl -n oms create secret generic oms2-secret `
   --from-literal=SECRET_KEY="$oms2SecretKey" `
   --from-literal=POSTGRES_PASSWORD="$oms2PostgresPassword" `
@@ -544,7 +555,7 @@ kubectl -n oms get pods
 
 | Группа | Ресурсы |
 | --- | --- |
-| Инфраструктура | `kafka-0`, `rabbitmq`, `mailhog`, `akhq`, `prometheus`, `kube-state-metrics`, `prometheus-node-exporter` |
+| Инфраструктура | `kafka-0`, `rabbitmq`, `oms1-login-rate-limit-redis`, `mailhog`, `akhq`, `prometheus`, `kube-state-metrics`, `prometheus-node-exporter` |
 | Audit и OpenSearch | `opensearch-0`, `opensearch-dashboards`, `opensearch-exporter`, `audit-consumer`, `kafka-audit-lag-exporter` |
 | OMS | `oms1`–`oms5`, `oms1-postgres`–`oms5-postgres`, `oms2-operations-consumer`, `oms2-outbox-worker`, `oms3`/`oms4` workers и relays |
 
