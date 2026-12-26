@@ -1,0 +1,10 @@
+# Kustomize base for staging and production overlays.
+# Capitalized filename is recognized by Kustomize and ignored by
+# `kubectl apply -f platform/k8s/gateway/`, which only reads .yaml/.yml/.json.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gateway.yaml
+  - httproutes.yaml
+  - securitypolicy-cors.yaml
+  - securitypolicy-jwt.yaml

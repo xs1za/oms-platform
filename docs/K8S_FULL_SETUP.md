@@ -249,7 +249,7 @@ $lines | Set-Content -Encoding utf8 -Path $envFile
 Кластер создаётся из файла `platform/k8s/kind-cluster.yaml`. В нём настроены:
 
 - имя кластера `oms-cluster`;
-- проброс host-портов `80` и `443` на NodePort `30080` и `30443` внутри kind node; Gateway использует только `30080`, порт `443` зарезервирован;
+- проброс host-портов `80` и `443` на NodePort `30080` и `30443` внутри kind node; HTTP listener использует `30080`, HTTPS listener — `30443`;
 - host mounts для постоянных данных из таблицы раздела 3.1.
 
 Если `kind get clusters` уже показывает `oms-cluster`, новый кластер не создавайте: переходите к разделу 3.5. Для пересоздания используйте разделы 5 и 6.
@@ -598,6 +598,7 @@ C:\Windows\System32\drivers\etc\hosts
 ```text
 127.0.0.1 api.oms.test
 127.0.0.1 ops.oms.test
+127.0.0.1 pwa.oms.test
 127.0.0.1 prometheus.oms.local
 127.0.0.1 kafka.oms.local
 127.0.0.1 rabbitmq.oms.local
@@ -609,6 +610,7 @@ C:\Windows\System32\drivers\etc\hosts
 ```powershell
 ping api.oms.test
 ping ops.oms.test
+ping pwa.oms.test
 ping prometheus.oms.local
 ping kafka.oms.local
 ping rabbitmq.oms.local
@@ -620,20 +622,24 @@ ping mailhog.oms.local
 ### 3.12. Применить Gateway API
 
 ```powershell
+kubectl apply -f platform/k8s/namespace.yaml
+./platform/scripts/ensure_kind_gateway_tls.ps1
 kubectl apply -f platform/k8s/gateway/
 kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
 ```
+
+Скрипт `ensure_kind_gateway_tls.ps1` требует установленный `mkcert`; он устанавливает локальный CA, выпускает сертификат `*.oms.test`/`oms.test` и создаёт Secret `oms/oms-gateway-tls` для HTTPS listener.
 
 Проверить:
 
 ```powershell
 kubectl get gatewayclass eg
-kubectl -n oms get gateway,httproute
+kubectl -n oms get gateway,httproute,securitypolicy
 ```
 
-Ожидаемо: `GatewayClass` `eg` в состоянии `Accepted=True`, `Gateway` `oms-gateway` с `PROGRAMMED=True` и восемь HTTPRoute: `oms-api`, `oms-api-anonymous`, `oms-ops`, `oms-ops-health`, `prometheus`, `kafka-ui`, `rabbitmq`, `mailhog`.
+Ожидаемо: `GatewayClass` `eg` в состоянии `Accepted=True`, `Gateway` `oms-gateway` с `PROGRAMMED=True`, девять HTTPRoute: `oms-api`, `oms-api-anonymous`, `oms-ops`, `oms-ops-health`, `prometheus`, `kafka-ui`, `rabbitmq`, `mailhog`, `performer-pwa`. `performer-pwa` ссылается на Service `pwa:80` из `PWA-OPS-0001` (`pwa/k8s/deployment.yaml`); пока Service не развёрнут, HTTPS listener работает, а маршрут PWA отвечает `503`.
 
-Маршруты заданы в `platform/k8s/gateway/httproutes.yaml`, CORS — в `securitypolicy-cors.yaml`, JWT для защищённых public routes — в `securitypolicy-jwt.yaml`. Устройство Gateway API и порядок установки описаны в `platform/docs/GATEWAY_API.md`.
+Маршруты заданы в `platform/k8s/gateway/httproutes.yaml`, CORS и JWT — в `securitypolicy-cors.yaml` и `securitypolicy-jwt.yaml`. Устройство Gateway API, HTTPS listener, staging/production overlays и staging allowlist описаны в `platform/docs/GATEWAY_API.md`.
 
 ### 3.13. Критерии завершения развёртывания
 
@@ -1184,7 +1190,7 @@ kubectl -n envoy-gateway-system get pods
 kubectl -n oms get gateway,httproute
 ```
 
-Ожидаемо: `oms-gateway` имеет `PROGRAMMED=True`, все восемь HTTPRoute приняты. Health, liveness и readiness OMS1–OMS5 проверяются по `platform/docs/K8S_OPERATIONS.md`, раздел 4.1. Состав pod-ов должен совпадать с разделом 3.9.
+Ожидаемо: `oms-gateway` имеет `PROGRAMMED=True`, все девять HTTPRoute приняты. Health, liveness и readiness OMS1–OMS5 проверяются по `platform/docs/K8S_OPERATIONS.md`, раздел 4.1. Состав pod-ов должен совпадать с разделом 3.9.
 
 #### 7.2.7. Запустить Node-RED
 

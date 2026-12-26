@@ -1159,11 +1159,11 @@ kubectl -n oms describe gateway oms-gateway
 kubectl -n envoy-gateway-system get svc
 ```
 
-Сервис Envoy должен быть типа `NodePort` с портом `30080`. Тип задаётся через `EnvoyProxy` в `platform/k8s/gateway/gateway.yaml`. Если сервис `LoadBalancer`, проверьте, что `Gateway` ссылается на `EnvoyProxy` в `infrastructure.parametersRef`, и примените манифесты заново.
+Сервис Envoy должен быть типа `NodePort` с портами `30080` (HTTP) и `30443` (HTTPS). Тип и порты задаются через `EnvoyProxy` в `platform/k8s/gateway/gateway.yaml`. Если сервис `LoadBalancer`, проверьте, что `Gateway` ссылается на `EnvoyProxy` в `infrastructure.parametersRef`, и примените манифесты заново. Если HTTPS listener в состоянии `ResolvedRefs=False`, проверьте наличие Secret `oms/oms-gateway-tls` и выпустите его скриптом `platform/scripts/ensure_kind_gateway_tls.ps1`.
 
 ### 10.6. `api.oms.test` не открывается
 
-Проверить, что все шесть записей `127.0.0.1` из `K8S_FULL_SETUP.md`, раздел 3.11, есть в `C:\Windows\System32\drivers\etc\hosts`.
+Проверить, что все семь записей `127.0.0.1` из `K8S_FULL_SETUP.md`, раздел 3.11, есть в `C:\Windows\System32\drivers\etc\hosts`.
 
 Проверить DNS:
 

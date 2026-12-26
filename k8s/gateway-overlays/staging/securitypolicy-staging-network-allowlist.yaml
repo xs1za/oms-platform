@@ -1,0 +1,25 @@
+# Route-level staging allowlist for routes that have no other SecurityPolicy.
+# Placeholder documentation CIDRs are not routable and fail closed until
+# Platform/DevOps replaces them with the observed VPN/NAT egress CIDRs.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: oms-staging-network-allowlist
+  namespace: oms
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: performer-pwa
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: oms-ops-health
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: allow-staging-client-egress
+        action: Allow
+        principal:
+          clientCIDRs:
+            - "192.0.2.0/24"
+            - "2001:db8::/32"
