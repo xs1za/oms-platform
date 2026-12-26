@@ -1,0 +1,21 @@
+# Remove the kind-only EnvoyProxy reference and expose only the production
+# HTTPS listener. The TLS Secret is provisioned by Platform/DevOps and must
+# cover *.oms.it-spectr.com.
+- op: remove
+  path: /spec/infrastructure
+- op: replace
+  path: /spec/listeners
+  value:
+    - name: https
+      hostname: "*.oms.it-spectr.com"
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: oms-gateway-production-tls
+      allowedRoutes:
+        namespaces:
+          from: Same

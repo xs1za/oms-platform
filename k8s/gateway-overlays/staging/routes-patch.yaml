@@ -1,0 +1,92 @@
+# Staging hostnames for the API, ops and PWA routes. PWA CSP allows only the
+# staging API origin. Kind-only infrastructure UI routes are omitted.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-api
+  namespace: oms
+spec:
+  hostnames:
+    - api.stg.oms.it-spectr.com
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-api-anonymous
+  namespace: oms
+spec:
+  hostnames:
+    - api.stg.oms.it-spectr.com
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-ops
+  namespace: oms
+spec:
+  hostnames:
+    - ops.stg.oms.it-spectr.com
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oms-ops-health
+  namespace: oms
+spec:
+  hostnames:
+    - ops.stg.oms.it-spectr.com
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: performer-pwa
+  namespace: oms
+spec:
+  hostnames:
+    - pwa.stg.oms.it-spectr.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Content-Security-Policy
+                value: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.stg.oms.it-spectr.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+              - name: Strict-Transport-Security
+                value: "max-age=31536000"
+              - name: X-Content-Type-Options
+                value: nosniff
+      backendRefs:
+        - name: pwa
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: prometheus
+  namespace: oms
+$patch: delete
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kafka-ui
+  namespace: oms
+$patch: delete
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rabbitmq
+  namespace: oms
+$patch: delete
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mailhog
+  namespace: oms
+$patch: delete

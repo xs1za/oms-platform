@@ -12,10 +12,12 @@
 - `oms3-report-service` - OMS3 Report Service.
 - `oms4-notification-service` - OMS4 Notification Service.
 - `oms5-operations-service` - OMS5 Operations Service.
+- `oms-pwa` - PWA исполнителя.
 
 ## Ownership
 
 - Команда сервиса меняет только свой service repo.
+- Команда PWA меняет только репозиторий `oms-pwa`.
 - Команда platform меняет `oms-platform`.
 - Источник истины для операций API — service-owned `OMS*/api/openapi.yaml`. Platform собирает из них `openapi_oms_public.json` и `openapi_oms_ops.json`.
 - Изменение public API без обновления service-owned `api/openapi.yaml` и пересборки bundles запрещено.
@@ -269,6 +271,7 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 | `OMS3`  | OMS3 Report Service                                               |
 | `OMS4`  | OMS4 Notification Service                                         |
 | `OMS5`  | OMS5 Operations Service                                           |
+| `PWA`   | PWA исполнителя                                                   |
 | `OMS`   | Общие кросс-сервисные задачи и epics                              |
 | `INFRA` | Инфраструктура: Kafka, RabbitMQ, Kubernetes, Gateway API, brokers |
 | `QA`    | Тест-планы и тест-кейсы                                           |
@@ -283,6 +286,7 @@ RabbitMQ delayed message exchange plugin не используется. Заде
 | `ADMIN` | Admin endpoints и операционные функции                              |
 | `OPS`   | Эксплуатация, стенды, deployment, topology                          |
 | `API`   | OpenAPI, Postman, API contracts                                     |
+| `FE`    | Frontend applications and client-side user interfaces               |
 | `QA`    | Тестирование                                                        |
 | `FIX`   | Исправление дефектов                                                |
 | `SEC`   | Безопасность и доступы                                              |

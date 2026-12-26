@@ -42,4 +42,6 @@ spec:
       - Accept
     allowCredentials: true
     exposeHeaders:
+      - X-Next-Cursor
+      - Location
       - Retry-After
