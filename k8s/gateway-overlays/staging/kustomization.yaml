@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - ../../gateway
   - securitypolicy-staging-network-allowlist.yaml
+  - network-allowlist-config.yaml
 patches:
   - path: gateway-patch.yaml
     target:
@@ -19,3 +20,44 @@ patches:
       metadata:
         name: oms-proxy
         namespace: oms
+replacements:
+  - source:
+      kind: ConfigMap
+      name: oms-staging-network-allowlist-config
+      fieldPath: data.ipv4Cidr
+    targets:
+      - select:
+          kind: SecurityPolicy
+          name: oms-api-jwt
+        fieldPaths:
+          - spec.authorization.rules.0.principal.clientCIDRs.0
+      - select:
+          kind: SecurityPolicy
+          name: oms-web-cors
+        fieldPaths:
+          - spec.authorization.rules.0.principal.clientCIDRs.0
+      - select:
+          kind: SecurityPolicy
+          name: oms-staging-network-allowlist
+        fieldPaths:
+          - spec.authorization.rules.0.principal.clientCIDRs.0
+  - source:
+      kind: ConfigMap
+      name: oms-staging-network-allowlist-config
+      fieldPath: data.ipv6Cidr
+    targets:
+      - select:
+          kind: SecurityPolicy
+          name: oms-api-jwt
+        fieldPaths:
+          - spec.authorization.rules.0.principal.clientCIDRs.1
+      - select:
+          kind: SecurityPolicy
+          name: oms-web-cors
+        fieldPaths:
+          - spec.authorization.rules.0.principal.clientCIDRs.1
+      - select:
+          kind: SecurityPolicy
+          name: oms-staging-network-allowlist
+        fieldPaths:
+          - spec.authorization.rules.0.principal.clientCIDRs.1

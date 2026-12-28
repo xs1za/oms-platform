@@ -10,6 +10,7 @@ patches:
       kind: Gateway
       name: oms-gateway
   - path: routes-patch.yaml
+  - path: policies-patch.yaml
   - patch: |-
       $patch: delete
       apiVersion: gateway.envoyproxy.io/v1alpha1

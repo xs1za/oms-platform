@@ -1,13 +1,18 @@
-# Add the staging source allowlist to existing route-level policies without
+# Replace kind CORS origins with the staging PWA origin only. Kind-only
+# Swagger UI and localhost origins must not be allowed in staging.
+# The source allowlist is added to existing route-level policies without
 # creating a second SecurityPolicy on the same HTTPRoute targetRef.
-# Placeholder documentation CIDRs are not routable and fail closed until
-# Platform/DevOps replaces them with the observed VPN/NAT egress CIDRs.
+# CIDR values are placeholders injected from network-allowlist-config.yaml
+# by kustomization replacements.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
   name: oms-api-jwt
   namespace: oms
 spec:
+  cors:
+    allowOrigins:
+      - "https://pwa.stg.oms.it-spectr.com"
   authorization:
     defaultAction: Deny
     rules:
@@ -15,8 +20,8 @@ spec:
         action: Allow
         principal:
           clientCIDRs:
-            - "192.0.2.0/24"
-            - "2001:db8::/32"
+            - "__STAGING_ALLOWLIST_IPV4_CIDR__"
+            - "__STAGING_ALLOWLIST_IPV6_CIDR__"
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
@@ -24,6 +29,9 @@ metadata:
   name: oms-web-cors
   namespace: oms
 spec:
+  cors:
+    allowOrigins:
+      - "https://pwa.stg.oms.it-spectr.com"
   authorization:
     defaultAction: Deny
     rules:
@@ -31,5 +39,5 @@ spec:
         action: Allow
         principal:
           clientCIDRs:
-            - "192.0.2.0/24"
-            - "2001:db8::/32"
+            - "__STAGING_ALLOWLIST_IPV4_CIDR__"
+            - "__STAGING_ALLOWLIST_IPV6_CIDR__"

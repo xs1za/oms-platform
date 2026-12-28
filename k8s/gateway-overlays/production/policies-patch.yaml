@@ -1,0 +1,20 @@
+# Replace kind CORS origins with the production PWA origin only.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: oms-api-jwt
+  namespace: oms
+spec:
+  cors:
+    allowOrigins:
+      - "https://pwa.oms.it-spectr.com"
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: oms-web-cors
+  namespace: oms
+spec:
+  cors:
+    allowOrigins:
+      - "https://pwa.oms.it-spectr.com"

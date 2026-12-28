@@ -1,0 +1,14 @@
+# Single source of truth for the staging source allowlist.
+# Placeholder documentation CIDRs (RFC 5737 / RFC 3849) are not routable and
+# fail closed. Platform/DevOps replaces both values with the observed
+# VPN/NAT egress CIDRs before applying the staging overlay.
+# kustomization.yaml injects these values into all three staging
+# SecurityPolicy resources via replacements.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oms-staging-network-allowlist-config
+  namespace: oms
+data:
+  ipv4Cidr: "192.0.2.0/24"
+  ipv6Cidr: "2001:db8::/32"

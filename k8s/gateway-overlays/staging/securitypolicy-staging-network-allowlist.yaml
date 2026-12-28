@@ -1,6 +1,6 @@
 # Route-level staging allowlist for routes that have no other SecurityPolicy.
-# Placeholder documentation CIDRs are not routable and fail closed until
-# Platform/DevOps replaces them with the observed VPN/NAT egress CIDRs.
+# CIDR values are placeholders injected from network-allowlist-config.yaml
+# by kustomization replacements.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
@@ -21,5 +21,5 @@ spec:
         action: Allow
         principal:
           clientCIDRs:
-            - "192.0.2.0/24"
-            - "2001:db8::/32"
+            - "__STAGING_ALLOWLIST_IPV4_CIDR__"
+            - "__STAGING_ALLOWLIST_IPV6_CIDR__"

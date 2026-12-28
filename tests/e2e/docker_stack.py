@@ -59,41 +59,71 @@ class DockerStack:
         with psycopg.connect(self.database_url, autocommit=True) as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT event_type, person_id, assignment_id, payload, published_at, attempts
+                SELECT topic, event_type, person_id, assignment_id, aggregate_version,
+                       payload, published_at, attempts
                 FROM operations_outbox
                 WHERE assignment_id = %s
-                ORDER BY created_at
+                ORDER BY created_at, id
                 """,
                 (assignment_id,),
             )
             rows = cursor.fetchall()
         return [
             {
-                "event_type": row[0],
-                "person_id": row[1],
-                "assignment_id": row[2],
-                "payload": row[3],
-                "published_at": row[4],
-                "attempts": row[5],
+                "topic": row[0],
+                "event_type": row[1],
+                "person_id": row[2],
+                "assignment_id": row[3],
+                "aggregate_version": row[4],
+                "payload": row[5],
+                "published_at": row[6],
+                "attempts": row[7],
             }
             for row in rows
         ]
 
-    def wait_published(self, assignment_id: str, event_type: str, timeout: int = 90) -> dict[str, Any]:
+    def wait_published(
+        self,
+        assignment_id: str,
+        event_type: str,
+        *,
+        topic: str | None = None,
+        timeout: int = 90,
+    ) -> dict[str, Any]:
         def find() -> dict[str, Any] | None:
-            rows = [row for row in self.outbox_rows(assignment_id) if row["event_type"] == event_type]
+            rows = [
+                row
+                for row in self.outbox_rows(assignment_id)
+                if row["event_type"] == event_type and (topic is None or row["topic"] == topic)
+            ]
             return rows[0] if rows and rows[0]["published_at"] else None
 
-        return wait_until(find, timeout=timeout, interval=1, description=f"{event_type} publication")
+        description = f"{event_type} publication" + (f" on {topic}" if topic else "")
+        return wait_until(find, timeout=timeout, interval=1, description=description)
 
-    def outbox_state(self, assignment_id: str, event_type: str) -> tuple:
+    def outbox_state(
+        self,
+        assignment_id: str,
+        event_type: str,
+        *,
+        topic: str | None = None,
+    ) -> tuple:
+        if topic is None:
+            return self.db_one(
+                """
+                SELECT attempts, published_at
+                FROM operations_outbox
+                WHERE assignment_id = %s AND event_type = %s
+                """,
+                (assignment_id, event_type),
+            )
         return self.db_one(
             """
             SELECT attempts, published_at
             FROM operations_outbox
-            WHERE assignment_id = %s AND event_type = %s
+            WHERE assignment_id = %s AND event_type = %s AND topic = %s
             """,
-            (assignment_id, event_type),
+            (assignment_id, event_type, topic),
         )
 
     def count_campaign_rows(self, shift_id: str) -> tuple[int, int]:

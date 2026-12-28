@@ -290,13 +290,13 @@ data:
       - name: oms1-login-rate-limit-redis
         rules:
           - alert: Oms1LoginRateLimitRedisUnavailable
-            expr: up{kubernetes_service="oms1-login-rate-limit-redis-metrics"} == 0
+            expr: absent(up{kubernetes_service="oms1-login-rate-limit-redis-metrics"}) or up{kubernetes_service="oms1-login-rate-limit-redis-metrics"} == 0
             for: 1m
             labels:
               severity: critical
             annotations:
               summary: OMS1 login rate-limit Redis metrics are unavailable
-              description: Prometheus cannot scrape the Redis exporter for one minute; OMS1 login is expected to fail closed.
+              description: Prometheus cannot discover or scrape the Redis exporter for one minute; OMS1 login is expected to fail closed.
           - alert: Oms1LoginRateLimitRedisMemoryHigh
             expr: redis_memory_used_bytes{kubernetes_service="oms1-login-rate-limit-redis-metrics"} / redis_memory_max_bytes{kubernetes_service="oms1-login-rate-limit-redis-metrics"} > 0.8
             for: 5m

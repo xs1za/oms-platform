@@ -491,12 +491,12 @@ GET /v1/me/performer-profile
 
 Значения перечислений:
 
-| Enum | Допустимые значения |
-| --- | --- |
-| `document_type` | `passport`, `name_change_certificate` |
-| `passport_kind` | `national`, `foreign`, `other` |
-| `identifier_type` | `inn`, `snils` |
-| `engagement_type` | `self_employed`, `gph` |
+| Enum | Тип схемы | Допустимые значения | Применяемые методы API |
+| --- | --- | --- | --- |
+| `document_type` | `string` (non-null); поля `DocumentCreate.document_type` и `MeDocument.document_type` | `passport`, `name_change_certificate` | `POST /v1/me/documents` — тело запроса `DocumentCreate`; `GET /v1/me/performer-profile` — элементы `documents[]` (`MeDocument`) |
+| `passport_kind` | `string`, nullable; поля `DocumentCreate.passport_kind` и `MeDocument.passport_kind`. В `DocumentCreate` при `document_type=passport` обязательно одно из `national`, `foreign`, `other`, при `name_change_certificate` допустим только `null` | `national`, `foreign`, `other`, `null` | `POST /v1/me/documents` — тело запроса `DocumentCreate`; `GET /v1/me/performer-profile` — элементы `documents[]` (`MeDocument`) |
+| `identifier_type` | `string` (non-null); path parameter и поле `MeIdentifier.identifier_type` | `inn`, `snils` | `PUT /v1/me/identifiers/{identifier_type}` — path parameter; `GET /v1/me/performer-profile` — элементы `identifiers[]` (`MeIdentifier`) |
+| `engagement_type` | `string` (`EngagementType`); nullable в `MePerformerProfile.engagement_type` и `CatalogRequirements.engagement_type`; non-null в `MeEngagementTypeUpdate.engagement_type`, query-параметре фильтра и снапшоте брони | `self_employed`, `gph` | `PUT /v1/me/performer-profile/engagement-type` — тело `MeEngagementTypeUpdate`; `GET /v1/me/performer-profile`; `GET /v1/shifts/available` — query-параметр и `requirements.engagement_type`; `GET /v1/shifts/{shift_id}`; `POST /v1/shifts/{shift_id}/bookings` и `GET /v1/bookings/{booking_id}` — поле `engagement_type` в `BookingResponse` |
 
 ### 4.3. Каталог (OMS5)
 
@@ -905,7 +905,9 @@ DELETE /v1/notification-channels/telegram
 
 Если отвязанный канал был приоритетным, `preferred_channel_code` становится `null`.
 
-Служебные маршруты OMS4, не входящие в PWA-контракт: `GET /v1/offer-links/{token}` — анонимный редирект трекинговой ссылки на публичную страницу оффера, `POST /v1/offer-links/{token}/confirm` — подтверждение перехода страницей оффера, `POST /v1/webhooks/telegram` — анонимный вебхук бота с проверкой заголовка `X-Telegram-Bot-Api-Secret-Token`. Внутренний маршрут OMS5 `GET /internal/offers/{offer_id}/delivery-link` выдаёт capability URL по service-токену и в gateway не публикуется. Все маршруты описаны в `platform/docs/OFFER_DELIVERY_CHANNELS_ARCHITECTURE.md`.
+Маршруты `GET /v1/offer-links/{token}` и `POST /v1/offer-links/{token}/confirm` относятся к публичному PWA-контракту: трекинговая ссылка перенаправляет на страницу оффера, а подтверждение перехода вызывает сама страница оффера. Сценарий, формат URL и условный вызов `confirm` описаны в §4.12.
+
+Вне публичного PWA-контракта остаются служебные маршруты: `POST /v1/webhooks/telegram` — анонимный вебхук бота с проверкой заголовка `X-Telegram-Bot-Api-Secret-Token`; внутренний маршрут OMS5 `GET /internal/offers/{offer_id}/delivery-link` выдаёт capability URL по service-токену и в gateway не публикуется. Все маршруты доставки описаны в `platform/docs/OFFER_DELIVERY_CHANNELS_ARCHITECTURE.md`.
 
 ### 4.11. Настройки доставки (ops API OMS4)
 
@@ -988,7 +990,31 @@ PATCH /v1/notification-settings
 /shift-offers#/v1/shift-offers/{token}
 ```
 
-OMS5 задаёт base URL `https://pwa.<environment>/shift-offers#`; существующий генератор добавляет `/v1/shift-offers/{token}` после `#`. OMS4 добавляет tracking-параметр `track` перед fragment. Браузер запрашивает HTML `/shift-offers`; fragment не передаётся Gateway или nginx. PWA читает capability path из fragment и `track` из query string, затем вызывает API.
+OMS5 задаёт base URL `https://pwa.<environment>/shift-offers#`; существующий генератор добавляет `/v1/shift-offers/{token}` после `#`. OMS4 добавляет tracking-параметр `track` перед fragment, поэтому трекинговая ссылка имеет вид `https://pwa.<environment>/shift-offers?track=<tracking-token>#/v1/shift-offers/<capability-token>`. Браузер запрашивает HTML `/shift-offers`; fragment не передаётся Gateway или nginx. PWA читает capability path из fragment и `track` из query string, затем вызывает API. Capability token остаётся только во fragment; `track` является отдельным tracking token и не заменяет capability token.
+
+Последовательность открытия страницы и работы с оффером:
+
+```plantuml
+@startuml
+actor Исполнитель
+participant PWA
+participant OMS4
+participant OMS5
+Исполнитель -> PWA: Открывает /shift-offers?track=<tracking-token>#/v1/shift-offers/{token}
+PWA -> OMS5: GET /v1/shift-offers/{token} без Authorization
+OMS5 --> PWA: PublicOffer + PublicOfferShift (on_site_contact: null)
+PWA -> OMS5: POST /v1/shift-offers/{token}/viewed один раз
+opt query содержит track
+  PWA -> OMS4: POST /v1/offer-links/{tracking-token}/confirm
+  OMS4 --> PWA: {"confirmed": true} (повтор идемпотентен)
+end
+Исполнитель -> PWA: Принимает или отклоняет оффер
+PWA -> OMS5: POST /v1/shift-offers/{token}/accept или /decline
+OMS5 --> PWA: Результат операции
+@enduml
+```
+
+В диаграмме `{token}` — capability token из fragment, `{tracking-token}` — отдельный tracking token из query-параметра `track`. Без `track` страница открывается по `/shift-offers#/v1/shift-offers/{token}` и не вызывает `confirm`.
 
 | Действие | Метод и путь API | Auth |
 | --- | --- | --- |
@@ -1017,6 +1043,7 @@ OMS5 задаёт base URL `https://pwa.<environment>/shift-offers#`; сущес
 `on_site_contact` обязательно присутствует в `PublicOfferShift` и всегда равен `null`. Публичная проекция не содержит иных полей внутренней модели `Shift`. В авторизованном `GET /v1/shifts/{shift_id}` схема `CatalogShiftDetail` сохраняет существующий состав полей и обязательное nullable поле `on_site_contact`: оно равно `null` до подтверждённой брони текущего исполнителя и содержит контакт после подтверждения такой брони.
 
 Успешные действия accept/decline возвращают актуальный `PublicOffer`; недоступность оффера следует существующим кодам `available`/reason из §3.4. `409` при проигрыше конкурентной брони показывает состояние недоступного оффера. Страница устанавливает `Referrer-Policy: no-referrer` и `noindex`; capability и tracking tokens не включаются в telemetry или client error messages.
+
 ## 5. Изменения данных
 
 | Сервис | Объект | Изменение |
@@ -1073,8 +1100,10 @@ INFRA-OPS-0011 не зависит от готовности OMS4: маршру�
 ## 7. Обязательные ограничения
 
 - Существующий поток офферов и операторские endpoints не меняют контракт.
-- Anonymous capability-ссылки `/v1/shift-offers/{token}` продолжают работать.
+- Anonymous capability-ссылки `/v1/shift-offers/{token}` продолжают работать; публичная страница открывается по `/shift-offers#/v1/shift-offers/{token}` и вызывает OMS5 и OMS4 без заголовка `Authorization`.
+- Capability token передаётся только во fragment URL и не попадает в HTML-запрос, Gateway, nginx или логи; `track` передаётся отдельным query-параметром и не заменяет capability token.
 - Публичный ответ `GET /v1/shift-offers/{token}` использует allowlist `PublicOfferShift` и всегда содержит `on_site_contact: null`; `CatalogShiftDetail` содержит обязательное nullable поле и раскрывает контакт только после подтверждённой брони текущего исполнителя.
+- Страница оффера отправляет `POST /v1/shift-offers/{token}/viewed` один раз на открытие capability URL и `POST /v1/offer-links/{token}/confirm` только при наличии `track` в query; повторный `confirm` идемпотентен.
 - Публичный каталог не раскрывает контакты клиента и персональные данные.
 - Оффер не резервирует смену; это фиксируется в тексте уведомления и в UI.
 - Идемпотентность обязательна для создания и отмены брони.
@@ -1235,20 +1264,21 @@ INFRA-OPS-0011 не зависит от готовности OMS4: маршру�
 
 ## 11. История изменений
 
-| Дата | Изменение |
-| --- | --- |
-| 2026-12-14 | Первая версия контракта. Зафиксированы FCFS, параллельная работа каталога и офферов, `publish_at`, закрытие кампании, sweep офферов, жёсткий `409 booking_overlap`. |
-| 2026-12-14 | Добавлена оплата: `pay_rate`, `pay_currency`, `pay_unit`, снапшот в назначении. Добавлен рейтинг СЗ: старт 4.00, диапазон 0.00–5.00, -1.00 за позднюю отмену, блокировка при 0.00. |
-| 2026-12-14 | Рейтинг расширен на `gph`. Шаг восстановления +0.20. Штраф за неявку -2.00. Разблокировка вручную. Прайс-листы по клиентам. OTP через mock SMS. Документы только как метаданные. Push отложен. |
-| 2026-12-14 | Проверка статуса самозанятого — вручную оператором. Единица ставки по умолчанию `shift`. |
-| 2026-12-14 | Дедлайн отмены — одна глобальная настройка, действует и на забронированные смены. Табель ожидается до 10-го числа следующего месяца, затем автозакрытие с `absence` без штрафа. Штраф `-2.00` начисляется после подтверждения неявки оператором. Исправление закрытой смены пересчитывает рейтинг событием `manual_adjustment`. Открытых вопросов нет. |
-| 2026-12-14 | Раздел 9 «Надёжность и конкурентность». Exclusion constraint на пересечения, единый порядок блокировок, `assign_shift` с полным набором проверок для обоих каналов, fail-closed проверка блокировки, outbox для событий рейтинга, порядок по `aggregate_version`, дедупликация по `source_event_id`, `applied_delta`, лимит ретраев и DLQ, пачки sweep, идемпотентность при параллельном повторе, дренаж при остановке пода. Смена всегда на одного исполнителя. Дедлайн не пересматривает прошлые штрафы. |
-| 2026-12-14 | Мьютекс пересечений вынесен в таблицу `performer_booking_locks`. Порядок блокировок: `shifts -> performer_booking_locks -> shift_assignments -> shift_offers`. Бронь не блокирует строку `performers`. |
-| 2026-12-15 | Добавлены каналы доставки офферов email и Telegram через OMS4: реестр каналов, привязки, предпочтения пользователя, основной и запасной канал, перебор при отказе, статистика по response rate и скорости ответа, ранжирование и трекинг ответов. Новый раздел 3.8, API 4.10, раздел 9.7, задачи OMS4-BACK-0005 и OMS4-BACK-0006. |
-| 2026-12-15 | Ревью архитектуры каналов: capability URL убран из событий и выдаётся внутренним endpoint'ом OMS5; добавлены `operations.offer.lost` и `operations.shift.completed`; атрибуция ответа идёт по подтверждённому переходу и времени события; один топик на агрегат; входящие ящики, аренда отправки и лимит дублей; подтверждение привязки Telegram в PWA; ротация запасного под блокировкой; инкрементальный пересчёт статистики; задачи INFRA разделены. |
-| 2026-12-15 | Рейтинг пересчитывается один раз в сутки только по профилям `self_employed` и `gph` с движением рейтинговых событий. События копятся в `rating_event_inbox` и `rating_recalc_queue`; ежедневный CronJob OMS2 применяет их пачками с `cutoff_at`, advisory lock и идемпотентностью, после чего публикует `people.performer.rating_applied.v1` и `people.performer.v1`. До пересчёта рейтинг и `booking_blocked` не меняются, история показывает `rating_status = pending`. Ручная разблокировка применяется в ближайшем пересчёте. |
-| 2026-12-15 | Защита бюджета OTP SMS: не более 3 SMS на нормализованный номер за скользящие 24 часа, лимит общий для регистрации и сброса пароля, плюс общий предел `OTP_SMS_GLOBAL_DAILY_LIMIT`. Атомарное резервирование в `otp_sms_deliveries` до вызова провайдера, `429 sms_limit_exceeded` с `Retry-After`, `503 sms_provider_unavailable` при явном отказе, консервативный `pending` при таймауте, метрики и алерты. |
-| 2026-12-16 | Отсутствие клиентского табеля к дедлайну переведено из неявки исполнителя в риск платформы. Смена закрывается с `failure_reason = 'client_timesheet_missing'`; назначение остаётся `completed`, рейтинг получает `+0.20`, создаётся `performer_payables` (`owed`, сумма из снапшота `pay_total`). `absence_pending_review` и штраф не применяются; отчёт OMS3 показывает исполнителя, сумму и статус выплаты. |
-| 2026-12-16 | Рейтинг каналов доставки пересчитывается один раз в сутки отдельным CronJob OMS4; доставки и ответы только помечают строки, ранжирование использует последний суточный снимок; задержка изменения запасного канала — до следующего суточного пересчёта. |
-| 2026-12-16 | Добавлен ops API OMS4 `/v1/notification-settings`: `GET` для просмотра действующих значений и `PATCH` для администратора; ответ содержит `apply_mode` и `apply_comment`, таблица `notification_settings` хранит только переопределения несекретных настроек, секреты и расписание CronJob доступны только для просмотра. Задача `OMS4-BACK-0007`, маршрут gateway — `INFRA-OPS-0011`. |
-| 2026-12-24 | Синхронизированы login contract, enum values и публичная страница capability-оффера: добавлен §4.12, определены `PublicOfferShift` и nullable `on_site_contact`, tracking confirm привязан к наличию `track`. |
+| Дата | Автор | Изменение |
+| --- | --- | --- |
+| 2026-12-14 | — | Первая версия контракта. Зафиксированы FCFS, параллельная работа каталога и офферов, `publish_at`, закрытие кампании, sweep офферов, жёсткий `409 booking_overlap`. |
+| 2026-12-14 | — | Добавлена оплата: `pay_rate`, `pay_currency`, `pay_unit`, снапшот в назначении. Добавлен рейтинг СЗ: старт 4.00, диапазон 0.00–5.00, -1.00 за позднюю отмену, блокировка при 0.00. |
+| 2026-12-14 | — | Рейтинг расширен на `gph`. Шаг восстановления +0.20. Штраф за неявку -2.00. Разблокировка вручную. Прайс-листы по клиентам. OTP через mock SMS. Документы только как метаданные. Push отложен. |
+| 2026-12-14 | — | Проверка статуса самозанятого — вручную оператором. Единица ставки по умолчанию `shift`. |
+| 2026-12-14 | — | Дедлайн отмены — одна глобальная настройка, действует и на забронированные смены. Табель ожидается до 10-го числа следующего месяца, затем автозакрытие с `absence` без штрафа. Штраф `-2.00` начисляется после подтверждения неявки оператором. Исправление закрытой смены пересчитывает рейтинг событием `manual_adjustment`. Открытых вопросов нет. |
+| 2026-12-14 | — | Раздел 9 «Надёжность и конкурентность». Exclusion constraint на пересечения, единый порядок блокировок, `assign_shift` с полным набором проверок для обоих каналов, fail-closed проверка блокировки, outbox для событий рейтинга, порядок по `aggregate_version`, дедупликация по `source_event_id`, `applied_delta`, лимит ретраев и DLQ, пачки sweep, идемпотентность при параллельном повторе, дренаж при остановке пода. Смена всегда на одного исполнителя. Дедлайн не пересматривает прошлые штрафы. |
+| 2026-12-14 | — | Мьютекс пересечений вынесен в таблицу `performer_booking_locks`. Порядок блокировок: `shifts -> performer_booking_locks -> shift_assignments -> shift_offers`. Бронь не блокирует строку `performers`. |
+| 2026-12-15 | — | Добавлены каналы доставки офферов email и Telegram через OMS4: реестр каналов, привязки, предпочтения пользователя, основной и запасной канал, перебор при отказе, статистика по response rate и скорости ответа, ранжирование и трекинг ответов. Новый раздел 3.8, API 4.10, раздел 9.7, задачи OMS4-BACK-0005 и OMS4-BACK-0006. |
+| 2026-12-15 | — | Ревью архитектуры каналов: capability URL убран из событий и выдаётся внутренним endpoint'ом OMS5; добавлены `operations.offer.lost` и `operations.shift.completed`; атрибуция ответа идёт по подтверждённому переходу и времени события; один топик на агрегат; входящие ящики, аренда отправки и лимит дублей; подтверждение привязки Telegram в PWA; ротация запасного под блокировкой; инкрементальный пересчёт статистики; задачи INFRA разделены. |
+| 2026-12-15 | — | Рейтинг пересчитывается один раз в сутки только по профилям `self_employed` и `gph` с движением рейтинговых событий. События копятся в `rating_event_inbox` и `rating_recalc_queue`; ежедневный CronJob OMS2 применяет их пачками с `cutoff_at`, advisory lock и идемпотентностью, после чего публикует `people.performer.rating_applied.v1` и `people.performer.v1`. До пересчёта рейтинг и `booking_blocked` не меняются, история показывает `rating_status = pending`. Ручная разблокировка применяется в ближайшем пересчёте. |
+| 2026-12-15 | — | Защита бюджета OTP SMS: не более 3 SMS на нормализованный номер за скользящие 24 часа, лимит общий для регистрации и сброса пароля, плюс общий предел `OTP_SMS_GLOBAL_DAILY_LIMIT`. Атомарное резервирование в `otp_sms_deliveries` до вызова провайдера, `429 sms_limit_exceeded` с `Retry-After`, `503 sms_provider_unavailable` при явном отказе, консервативный `pending` при таймауте, метрики и алерты. |
+| 2026-12-16 | — | Отсутствие клиентского табеля к дедлайну переведено из неявки исполнителя в риск платформы. Смена закрывается с `failure_reason = 'client_timesheet_missing'`; назначение остаётся `completed`, рейтинг получает `+0.20`, создаётся `performer_payables` (`owed`, сумма из снапшота `pay_total`). `absence_pending_review` и штраф не применяются; отчёт OMS3 показывает исполнителя, сумму и статус выплаты. |
+| 2026-12-16 | — | Рейтинг каналов доставки пересчитывается один раз в сутки отдельным CronJob OMS4; доставки и ответы только помечают строки, ранжирование использует последний суточный снимок; задержка изменения запасного канала — до следующего суточного пересчёта. |
+| 2026-12-16 | — | Добавлен ops API OMS4 `/v1/notification-settings`: `GET` для просмотра действующих значений и `PATCH` для администратора; ответ содержит `apply_mode` и `apply_comment`, таблица `notification_settings` хранит только переопределения несекретных настроек, секреты и расписание CronJob доступны только для просмотра. Задача `OMS4-BACK-0007`, маршрут gateway — `INFRA-OPS-0011`. |
+| 2026-12-24 | — | Синхронизированы login contract, enum values и публичная страница capability-оффера: добавлен §4.12, определены `PublicOfferShift` и nullable `on_site_contact`, tracking confirm привязан к наличию `track`. |
+| 2026-12-27 | Системный аналитик | Уточнены типы и применимые методы перечислений §4.2; маршруты `/v1/offer-links/{token}` и `/confirm` отнесены к публичному PWA-контракту §4.12; добавлена PlantUML-диаграмма сценария оффера и явно зафиксировано, что tracking-параметр `track` передаётся в query, а capability token — во fragment. |

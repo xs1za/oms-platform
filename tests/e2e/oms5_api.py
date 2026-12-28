@@ -116,6 +116,9 @@ class Oms5Client:
                 "starts_at": utc_iso(starts_at),
                 "ends_at": utc_iso(starts_at + timedelta(hours=9)),
                 "location": self.location,
+                "pay_rate": "400.00",
+                "pay_currency": "RUB",
+                "pay_unit": "hour",
             },
             auth=True,
         )

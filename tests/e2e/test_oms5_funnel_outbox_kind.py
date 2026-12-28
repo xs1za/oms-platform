@@ -46,6 +46,7 @@ from kind_support import (
     checked_kubectl,
     cleanup,
     count_campaign_rows,
+    create_oms2_performer,
     kafka,
     kafka_offsets,
     outbox_rows,
@@ -69,6 +70,7 @@ pytestmark = [
 @dataclass(frozen=True)
 class KindContext:
     auth_headers: dict[str, str]
+    auth_token: str
     service_token: str
     internal_token: str
 
@@ -108,6 +110,7 @@ def context() -> KindContext:
     assert internal_token, f"{INTERNAL_SECRET_NAME}/{INTERNAL_SECRET_KEY} is empty"
     return KindContext(
         auth_headers=auth_headers,
+        auth_token=token_response.body["access_token"],
         service_token=service_token,
         internal_token=internal_token,
     )
@@ -150,9 +153,15 @@ def sourcing_shift(api: Oms5Client, client: dict) -> dict:
 
 
 @pytest.fixture
-def offer_context(api: Oms5Client, sourcing_shift: dict) -> dict:
-    person_id = api.new_person_id()
-    performer_response = api.sync(person_id)
+def offer_context(api: Oms5Client, context: KindContext, sourcing_shift: dict) -> dict:
+    person_id = create_oms2_performer(context.auth_token)
+    wait_until(
+        lambda: api.performer_by_person(person_id).status == 200,
+        timeout=90,
+        interval=2,
+        description="OMS2 performer projection in OMS5 before offer",
+    )
+    performer_response = api.sync(person_id, version=2, documents_status="verified")
     assert performer_response.status == 200, performer_response.text
     campaign = api.campaign(sourcing_shift["id"], [performer_response.body["id"]])
     assert campaign.status == 200, campaign.text
@@ -170,7 +179,7 @@ def accepted_assignment(api: Oms5Client, offer_context: dict) -> dict:
     accepted = api.accept(offer_context["offer"]["token"])
     assert accepted.status == 200, accepted.text
     assignment = accepted.body["assignment"]
-    wait_published(assignment["id"], EVENT_ASSIGNED)
+    wait_published(assignment["id"], EVENT_ASSIGNED, topic=TOPIC_OPERATIONS)
     return {
         **offer_context,
         "accepted": accepted,
@@ -229,7 +238,7 @@ def test_public_accept_and_engagement_snapshot(api: Oms5Client, accepted_assignm
     engagement_type, completed_at = assignment_engagement(accepted_assignment["assignment_id"])
     assert engagement_type == SELF_EMPLOYED and completed_at == ""
 
-    updated = api.sync(accepted_assignment["person_id"], version=2, engagement_type=GPH)
+    updated = api.sync(accepted_assignment["person_id"], version=3, engagement_type=GPH)
     assert updated.status == 200 and updated.body["engagement_type"] == GPH
     assert assignment_engagement(accepted_assignment["assignment_id"])[0] == SELF_EMPLOYED
 
@@ -243,7 +252,6 @@ def test_assignment_fact_published(accepted_assignment: dict) -> None:
     )
     assert len(messages) == 1, messages
     assert messages[0]["aggregate_id"] == str(accepted_assignment["person_id"])
-    assert "aggregate_version" not in messages[0]
 
 
 def test_completion_fact_published_once(api: Oms5Client, accepted_assignment: dict) -> None:
@@ -258,7 +266,7 @@ def test_completion_fact_published_once(api: Oms5Client, accepted_assignment: di
         response = api.transition(shift["id"], target)
         assert response.status == 200, response.text
 
-    completed = wait_published(assignment_id, EVENT_COMPLETED)
+    completed = wait_published(assignment_id, EVENT_COMPLETED, topic=TOPIC_OPERATIONS)
     assert completed["payload"]["payload"]["hours"] == 8.0
     assert len(completed["payload"]["payload"]["timesheets"]) == 1
     assert completed["payload"]["payload"]["engagement_type"] == SELF_EMPLOYED
@@ -266,7 +274,11 @@ def test_completion_fact_published_once(api: Oms5Client, accepted_assignment: di
     for target in (SHIFT_CONFIRM_CLOSE, SHIFT_CLOSED):
         response = api.transition(shift["id"], target, close_reason=CLOSE_PAID)
         assert response.status == 200, response.text
-    completed_rows = [row for row in outbox_rows(assignment_id) if row["event_type"] == EVENT_COMPLETED]
+    completed_rows = [
+        row
+        for row in outbox_rows(assignment_id)
+        if row["topic"] == TOPIC_OPERATIONS and row["event_type"] == EVENT_COMPLETED
+    ]
     assert len(completed_rows) == 1
 
     messages = wait_messages_since(

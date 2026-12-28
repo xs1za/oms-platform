@@ -14,6 +14,10 @@ Redis `oms1-login-rate-limit-redis` хранит краткоживущие сч
 
 OMS1-BACK-0007 подключает `REDIS_PASSWORD` из service Secret и адрес из собственной ConfigMap. Не копировать пароль в ConfigMap, platform manifests, shell arguments в постоянной истории или runbook.
 
+Пароль не передаётся аргументом `redis-server --requirepass`: Kubernetes не раскрывает Secret в pod spec, но значение в process arguments видно внутри контейнера. Startup script контейнера `redis` читает `REDIS_PASSWORD` из env (Secret `secretKeyRef`), создаёт `/tmp/redis.conf` с `umask 077` и `requirepass`, затем запускает `redis-server /tmp/redis.conf`. В `args` и командной строке процесса остаётся только путь к конфигу; exporter и probes получают пароль из env, `redis-cli` — через `REDISCLI_AUTH`. Временный конфиг живёт до рестарта контейнера.
+
+Manifest `platform/k8s/redis-login-rate-limit.yaml` одинаков для kind, staging и production; в каждой среде создаётся собственный Secret `oms1-login-rate-limit-redis`. Базовые параметры: `maxmemory 384mb`, `maxmemory-policy noeviction`, limit контейнера `512Mi`, `requests.memory 128Mi`. Если для среды согласовано другое значение памяти, меняйте согласованно `maxmemory` и `resources.limits.memory`, не меняя политику eviction.
+
 ## Создание и обновление credentials
 
 В kind значение берётся из локального файла `.env.k8s.oms1` по процедуре `platform/docs/K8S_FULL_SETUP.md`, разделы 3.2 и 3.8. Файл находится в `.gitignore`. После создания/обновления Secret применить workload:
@@ -40,6 +44,16 @@ Invoke-WebRequest http://127.0.0.1:19121/metrics
 
 Readiness проверяет Redis `PING` с использованием password из Secret. Metrics endpoint доступен только pod’у Prometheus через NetworkPolicy. Redis port доступен только pod’ам OMS1. Компоненты другого namespace не добавляются в allowlist.
 
+Дополнительная проверка параметров без вывода пароля:
+
+```powershell
+kubectl -n oms get deployment oms1-login-rate-limit-redis -o yaml |
+  Select-String -Pattern 'requirepass|REDIS_PASSWORD|secretKeyRef'
+kubectl -n oms exec deployment/oms1-login-rate-limit-redis -c redis -- sh -ec 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli CONFIG GET maxmemory maxmemory-policy'
+```
+
+В rendered Deployment не должно быть открытого значения пароля: только `valueFrom.secretKeyRef` и shell-скрипт с переменной `REDIS_PASSWORD`. В выводе `CONFIG GET` ожидаются `maxmemory 402653184` (384 МиБ) и `maxmemory-policy noeviction`. Не выполняйте `CONFIG GET requirepass` и не печатайте env pod-а.
+
 В kind встроенный kindnet не исполняет Kubernetes NetworkPolicy. Для runtime-проверки блокировки нужен CNI с поддержкой NetworkPolicy, например Calico или Cilium. Это не отменяет проверку NetworkPolicy resource и фактической сетевой политики staging/production.
 
 ## Алерты и действия
@@ -48,7 +62,7 @@ Prometheus scrape выполняется с metrics Service. Rules в `platform/
 
 | Alert | Сигнал | Действие |
 | --- | --- | --- |
-| `Oms1LoginRateLimitRedisUnavailable` | Exporter недоступен не менее минуты | Проверить pod, endpoints, Secret reference, события и сетевую политику. OMS1 login остаётся fail-closed и возвращает `503`; Gateway IP limit продолжает работать. |
+| `Oms1LoginRateLimitRedisUnavailable` | Exporter не найден Prometheus (`absent(up)`) или `up == 0` не менее минуты | Проверить Service/endpoints, pod, Secret reference, события и сетевую политику. OMS1 login остаётся fail-closed и возвращает `503`; Gateway IP limit продолжает работать. |
 | `Oms1LoginRateLimitRedisMemoryHigh` | Использование `maxmemory` выше 80% пять минут | Проверить динамику key count и TTL, нагрузку и ошибки OMS1. Увеличивать memory только после согласования resource limits окружения. |
 | `Oms1LoginRateLimitRedisWriteRejected` | Redis OOM или rejected command | Проверить `maxmemory`, eviction policy, memory usage и OMS1 ошибки. Не переключать на eviction policy, которая удаляет активные counters. |
 | `Oms1LoginRateLimitRedisEvictions` | `evicted_keys` вырос | Проверить фактическую `maxmemory-policy`. Ожидаемое значение `noeviction`; alert требует расследования. |
