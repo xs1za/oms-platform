@@ -169,7 +169,7 @@ def accepted_assignment(api: Oms5Client, stack: DockerStack, offer_context: dict
     accepted = api.accept(offer_context["offer"]["token"])
     assert accepted.status == 200, accepted.text
     assignment = accepted.body["assignment"]
-    stack.wait_published(assignment["id"], EVENT_ASSIGNED)
+    stack.wait_published(assignment["id"], EVENT_ASSIGNED, topic=TOPIC_OPERATIONS)
     return {
         **offer_context,
         "accepted": accepted,
@@ -249,14 +249,22 @@ def test_outbox_survives_kafka_outage(api: Oms5Client, stack: DockerStack, offer
         assert accepted.status == 200, accepted.text
         assignment_id = accepted.body["assignment"]["id"]
 
-        rows = [row for row in stack.outbox_rows(assignment_id) if row["event_type"] == EVENT_ASSIGNED]
+        rows = [
+            row
+            for row in stack.outbox_rows(assignment_id)
+            if row["topic"] == TOPIC_OPERATIONS and row["event_type"] == EVENT_ASSIGNED
+        ]
         assert len(rows) == 1, rows
         assert rows[0]["published_at"] is None
         assert rows[0]["payload"]["aggregate_id"] == str(offer_context["person_id"])
         assert rows[0]["payload"]["payload"]["engagement_type"] == SELF_EMPLOYED
-        assert "aggregate_version" not in rows[0]["payload"]
+        assert rows[0]["payload"]["aggregate_version"] == rows[0]["aggregate_version"]
         wait_until(
-            lambda: stack.outbox_rows(assignment_id)[0]["attempts"] >= 1,
+            lambda: next(
+                row
+                for row in stack.outbox_rows(assignment_id)
+                if row["topic"] == TOPIC_OPERATIONS and row["event_type"] == EVENT_ASSIGNED
+            )["attempts"] >= 1,
             timeout=45,
             interval=1,
             description="publisher retry attempts while Kafka is down",
@@ -265,7 +273,7 @@ def test_outbox_survives_kafka_outage(api: Oms5Client, stack: DockerStack, offer
         stack.compose("start", "kafka", timeout=90)
         stack.wait_kafka()
 
-    published = stack.wait_published(assignment_id, EVENT_ASSIGNED)
+    published = stack.wait_published(assignment_id, EVENT_ASSIGNED, topic=TOPIC_OPERATIONS)
     assert published["payload"]["aggregate_id"] == str(offer_context["person_id"])
 
 
@@ -281,7 +289,9 @@ def test_completion_fact_published_once(api: Oms5Client, stack: DockerStack, acc
         response = api.transition(shift["id"], target)
         assert response.status == 200, response.text
 
-    completed = stack.wait_published(assignment_id, EVENT_COMPLETED)
+    completed = stack.wait_published(
+        assignment_id, EVENT_COMPLETED, topic=TOPIC_OPERATIONS
+    )
     assert completed["payload"]["payload"]["hours"] == 8.0
     assert len(completed["payload"]["payload"]["timesheets"]) == 1
     assert completed["payload"]["payload"]["engagement_type"] == SELF_EMPLOYED
@@ -290,13 +300,19 @@ def test_completion_fact_published_once(api: Oms5Client, stack: DockerStack, acc
     for target in (SHIFT_CONFIRM_CLOSE, SHIFT_CLOSED):
         response = api.transition(shift["id"], target, close_reason=CLOSE_PAID)
         assert response.status == 200, response.text
-    completed_rows = [row for row in stack.outbox_rows(assignment_id) if row["event_type"] == EVENT_COMPLETED]
+    completed_rows = [
+        row
+        for row in stack.outbox_rows(assignment_id)
+        if row["topic"] == TOPIC_OPERATIONS and row["event_type"] == EVENT_COMPLETED
+    ]
     assert len(completed_rows) == 1
 
     restarted = stack.compose("restart", "oms5-publisher", timeout=90)
     assert restarted.returncode == 0, restarted.stderr
     assert_stable(
-        lambda: stack.outbox_state(assignment_id, EVENT_COMPLETED),
+        lambda: stack.outbox_state(
+            assignment_id, EVENT_COMPLETED, topic=TOPIC_OPERATIONS
+        ),
         seconds=6,
         description="completed outbox row after publisher restart",
     )

@@ -13,8 +13,8 @@ Gateway API — стандартный механизм маршрутизаци
 | `platform/k8s/gateway/securitypolicy-cors.yaml` | CORS для public anonymous и ops routes                   |
 | `platform/k8s/gateway/securitypolicy-jwt.yaml`  | JWT и CORS для защищённых public routes                  |
 | `platform/k8s/gateway/Kustomization`            | Kustomize base для staging/production overlays            |
-| `platform/k8s/gateway-overlays/staging/`        | Staging hosts, TLS ref и source allowlist                 |
-| `platform/k8s/gateway-overlays/production/`     | Production hosts и TLS ref                                |
+| `platform/k8s/gateway-overlays/staging/`        | Staging hosts, TLS ref, CORS override и source allowlist  |
+| `platform/k8s/gateway-overlays/production/`     | Production hosts, TLS ref и CORS override                 |
 | `platform/scripts/ensure_kind_gateway_tls.ps1`   | Выпуск и установка kind TLS Secret через `mkcert`         |
 
 `Kustomization` в base назван с заглавной буквы без расширения: Kustomize его распознаёт, а `kubectl apply -f platform/k8s/gateway/` игнорирует и применяет только YAML-файлы base. Staging/production подключают base через Kustomize и патчат только отличия среды.
@@ -68,7 +68,7 @@ kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300
 
 `Gateway oms-gateway` имеет HTTP listener на 80 и HTTPS listener на 443. HTTPS listener использует Secret `oms-gateway-tls`; в kind порт 443 проброшен на NodePort 30443. HTTP listener сохраняется без redirect для legacy API-клиентов. HTTPRoute `performer-pwa` прикреплён только к HTTPS listener.
 
-`HTTPRoute performer-pwa` ссылается на Service `pwa:80` в namespace `oms`. Сам Service, Deployment и ConfigMap PWA принадлежат `PWA-OPS-0001` (`pwa/k8s/deployment.yaml`) и не входят в `oms-platform`. Пока они не развёрнуты, HTTPS listener работает, но маршрут PWA возвращает `503`.
+`HTTPRoute performer-pwa` ссылается на Service `pwa:80` в namespace `oms`. Сам Service, Deployment и ConfigMap PWA принадлежат `PWA-OPS-0001` (`pwa/k8s/deployment.yaml`) и не входят в `oms-platform`. Штатный порядок начального развёртывания применяет `pwa/k8s/deployment.yaml` до Gateway (`K8S_FULL_SETUP.md`, раздел 3.12). Если Service `pwa:80` не развёрнут, HTTPS listener работает, но маршрут PWA возвращает `503`.
 
 ### 4. Проверка
 
@@ -145,7 +145,7 @@ curl.exe -sS -D - -o NUL --resolve pwa.oms.test:443:127.0.0.1 https://pwa.oms.te
 | staging    | `pwa.stg.oms.it-spectr.com` | `api.stg.oms.it-spectr.com` | `ops.stg.oms.it-spectr.com` | `oms-gateway-staging-tls`  |
 | production | `pwa.oms.it-spectr.com`     | `api.oms.it-spectr.com`     | `ops.oms.it-spectr.com`     | `oms-gateway-production-tls` |
 
-Staging и production overlays лежат в `platform/k8s/gateway-overlays/`. Они подключают base `platform/k8s/gateway/`, заменяют listeners на один HTTPS listener порта 443 с wildcard hostname среды, исключают из своих manifests kind-only `EnvoyProxy` с NodePort и инфраструктурные UI-маршруты (`prometheus`, `kafka-ui`, `rabbitmq`, `mailhog`), меняют hosts API/Ops/PWA и CSP `connect-src` PWA. HTTP listener в staging/production не создаётся. Basic Auth не используется; API сохраняет `Authorization: Bearer` и JWT-политику.
+Staging и production overlays лежат в `platform/k8s/gateway-overlays/`. Они подключают base `platform/k8s/gateway/`, заменяют listeners на один HTTPS listener порта 443 с wildcard hostname среды, исключают из своих manifests kind-only `EnvoyProxy` с NodePort и инфраструктурные UI-маршруты (`prometheus`, `kafka-ui`, `rabbitmq`, `mailhog`), меняют hosts API/Ops/PWA и CSP `connect-src` PWA. Overlay также заменяет `cors.allowOrigins` в обеих политиках на единственный PWA origin своей среды: staging — `https://pwa.stg.oms.it-spectr.com`, production — `https://pwa.oms.it-spectr.com`. Kind-only Swagger UI origins и `http://localhost:8090` в staging/production не попадают. HTTP listener в staging/production не создаётся. Basic Auth не используется; API сохраняет `Authorization: Bearer` и JWT-политику.
 
 DNS-записи `pwa`, `api` и `ops` для staging/production и TLS-сертификаты создаёт Platform/DevOps. Сертификат для staging должен покрывать `*.stg.oms.it-spectr.com` (минимум `pwa`, `api`, `ops`), для production — `*.oms.it-spectr.com`. TLS Secret создаётся в namespace `oms` до применения overlay, например:
 
@@ -160,8 +160,8 @@ kubectl -n oms create secret tls oms-gateway-production-tls --cert=<cert.pem> --
 
 ```powershell
 kubectl apply -f platform/k8s/namespace.yaml
-# Заменить placeholder CIDR в staging/policies-patch.yaml и
-# staging/securitypolicy-staging-network-allowlist.yaml на реальные egress-диапазоны.
+# Заменить placeholder CIDR в staging/network-allowlist-config.yaml на реальные
+# egress-диапазоны. Kustomize сам подставит их во все три staging SecurityPolicy.
 kubectl kustomize platform/k8s/gateway-overlays/staging/ | kubectl apply -f -
 kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
 ```
@@ -179,10 +179,16 @@ kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300
 
 Staging ограничен на Gateway route-level `SecurityPolicy` с `authorization.defaultAction: Deny`. Политика добавлена в существующие `oms-api-jwt` (маршрут `oms-api`, одновременно с JWT и CORS) и `oms-web-cors` (маршруты `oms-api-anonymous` и `oms-ops`, одновременно с CORS), а также в `oms-staging-network-allowlist` для `performer-pwa` и `oms-ops-health`. Отдельная вторая policy на тот же `HTTPRoute` не создаётся: Envoy Gateway принимает только одну `SecurityPolicy` на targetRef.
 
-В репозитории стоят placeholder-диапазоны `192.0.2.0/24` и `2001:db8::/32` (RFC 5737/RFC 3849). Они не маршрутизируются и дают fail-closed: до замены на реальные диапазоны staging недоступен. Platform/DevOps заменяет их в трёх политиках (двух файлах):
+В репозитории стоят placeholder-диапазоны `192.0.2.0/24` и `2001:db8::/32` (RFC 5737/RFC 3849). Они не маршрутизируются и дают fail-closed: до замены на реальные диапазоны staging недоступен. Значения хранятся в одном месте — `platform/k8s/gateway-overlays/staging/network-allowlist-config.yaml` (`ConfigMap` `oms-staging-network-allowlist-config`, ключи `data.ipv4Cidr` и `data.ipv6Cidr`). `staging/kustomization.yaml` через `replacements` подставляет их в `clientCIDRs` всех трёх политик: `oms-api-jwt` и `oms-web-cors` из `policies-patch.yaml`, а также `oms-staging-network-allowlist` для `performer-pwa` и `oms-ops-health`. В исходных политиках вместо литералов стоят sentinel-значения `__STAGING_ALLOWLIST_IPV4_CIDR__` и `__STAGING_ALLOWLIST_IPV6_CIDR__`; редактировать их вручную не нужно. Применяйте staging только через `kubectl kustomize`/`kubectl apply -k`, чтобы в кластер попали реальные CIDR из ConfigMap.
 
-- `platform/k8s/gateway-overlays/staging/policies-patch.yaml` — `oms-api-jwt` и `oms-web-cors`;
-- `platform/k8s/gateway-overlays/staging/securitypolicy-staging-network-allowlist.yaml` — `oms-staging-network-allowlist` для PWA и ops health.
+Platform/DevOps меняет только `network-allowlist-config.yaml`, затем проверяет rendered manifests:
+
+```powershell
+kubectl kustomize platform/k8s/gateway-overlays/staging/ |
+  Select-String -Pattern 'clientCIDRs' -Context 0,2
+```
+
+Unit-тест `platform/tests/unit/test_performer_pwa_infrastructure.py` проверяет, что CIDR заданы строго, не содержат wildcard, не пересекаются с сетями kind (`10.96.0.0/12`, `10.244.0.0/16`, `172.18.0.0/16`), не дублируются в файлах политик и корректно подставляются во все три политики в rendered overlay. Замена placeholder на реальные диапазоны должна сопровождаться повторным прогоном platform unit tests.
 
 `clientCIDRs` описывают адрес, который Envoy видит как источник запроса:
 
@@ -239,23 +245,25 @@ curl.exe -i --resolve pwa.stg.oms.it-spectr.com:443:<ingress-ip> https://pwa.stg
 
 `allowOrigins` перечисляет origin явно. Wildcard `*` несовместим с `allowCredentials: true`, поэтому каждый адрес страницы указан отдельно:
 
-| Origin                     | UI     | Адрес страницы              |
-| -------------------------- | ------ | --------------------------- |
-| `http://localhost:8088`    | public | `http://localhost:8088/`    |
-| `http://127.0.0.1:8088`    | public | `http://127.0.0.1:8088/`    |
-| `http://ops.oms.test:8088` | public | `http://ops.oms.test:8088/` |
-| `http://localhost:8089`    | ops    | `http://localhost:8089/`    |
-| `http://127.0.0.1:8089`    | ops    | `http://127.0.0.1:8089/`    |
-| `http://api.oms.test:8089` | ops    | `http://api.oms.test:8089/` |
-| `http://localhost:8090`    | PWA исполнителя | `http://localhost:8090/`    |
-| `http://127.0.0.1:8090`    | PWA исполнителя | `http://127.0.0.1:8090/`    |
-| `https://pwa.oms.test`     | PWA исполнителя | `https://pwa.oms.test/`     |
-| `https://pwa.stg.oms.it-spectr.com` | PWA исполнителя | `https://pwa.stg.oms.it-spectr.com/` |
-| `https://pwa.oms.it-spectr.com` | PWA исполнителя | `https://pwa.oms.it-spectr.com/` |
+| Среда      | Origin                              | UI              | Адрес страницы                       |
+| ---------- | ----------------------------------- | --------------- | ------------------------------------ |
+| kind       | `http://localhost:8088`             | public          | `http://localhost:8088/`             |
+| kind       | `http://127.0.0.1:8088`             | public          | `http://127.0.0.1:8088/`             |
+| kind       | `http://ops.oms.test:8088`          | public          | `http://ops.oms.test:8088/`          |
+| kind       | `http://localhost:8089`             | ops             | `http://localhost:8089/`             |
+| kind       | `http://127.0.0.1:8089`             | ops             | `http://127.0.0.1:8089/`             |
+| kind       | `http://api.oms.test:8089`          | ops             | `http://api.oms.test:8089/`          |
+| kind       | `http://localhost:8090`             | PWA исполнителя | `http://localhost:8090/`             |
+| kind       | `http://127.0.0.1:8090`             | PWA исполнителя | `http://127.0.0.1:8090/`             |
+| kind       | `https://pwa.oms.test`              | PWA исполнителя | `https://pwa.oms.test/`              |
+| staging    | `https://pwa.stg.oms.it-spectr.com` | PWA исполнителя | `https://pwa.stg.oms.it-spectr.com/` |
+| production | `https://pwa.oms.it-spectr.com`     | PWA исполнителя | `https://pwa.oms.it-spectr.com/`     |
 
 Origin — это схема, host и порт страницы, а не адрес API. Public UI на порту 8088 вызывает `http://api.oms.test`, ops UI на порту 8089 вызывает `http://ops.oms.test`. Адреса `http://api.oms.test:8088` и `http://ops.oms.test:8089` в `allowOrigins` не входят; nginx отдаёт для них `404` уже на странице UI, поэтому запрос с таким origin не возникает.
 
-Обе CORS-политики (`oms-web-cors` и `oms-api-jwt`) перечисляют три HTTPS PWA origin (kind, staging, production) и dev origin `http://localhost:8090`. `allowHeaders` включает `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Service-Token`, `Accept`. `exposeHeaders` открывает браузеру `X-Next-Cursor`, `Location` и OMS1 username-limit `Retry-After`. Gateway-generated `429` не обещает браузерно-читаемый `Retry-After`: для него нужен отдельный `Access-Control-Expose-Headers` или обработка вне этой задачи.
+CORS origins задаются по средам и не смешиваются. Base `platform/k8s/gateway/` для kind перечисляет Swagger UI origins и PWA origin kind (`https://pwa.oms.test`, `http://localhost:8090`, `http://127.0.0.1:8090`): `oms-web-cors` — public/ops UI и PWA, `oms-api-jwt` — public UI и PWA. Staging overlay заменяет `allowOrigins` обеих политик на единственный `https://pwa.stg.oms.it-spectr.com`; production — на `https://pwa.oms.it-spectr.com`. Сводный набор по всем средам содержит три HTTPS PWA origin (kind, staging, production) и dev origin `http://localhost:8090`, но каждая среда разрешает только свои origins. Unit-тест проверяет точное равенство наборов, отсутствие wildcard и отсутствие origin другой среды.
+
+`allowHeaders` включает `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Service-Token`, `Accept`. `exposeHeaders` открывает браузеру `X-Next-Cursor`, `Location` и OMS1 username-limit `Retry-After`. Gateway-generated `429` не обещает браузерно-читаемый `Retry-After`: для него нужен отдельный `Access-Control-Expose-Headers` или обработка вне этой задачи.
 
 CORS не защищает ресурсы. Это правило браузера: сервер сообщает, каким страницам разрешено читать ответ. `curl` заголовки CORS игнорирует, поэтому проверка через `curl` показывает только конфигурацию, а не права доступа. На защищённом `oms-api` доступ ограничивает JWT-политика; `oms-api-anonymous` JWT не проверяет. `oms-ops` не проверяет JWT на Gateway, но сервисы OMS3 и OMS4 в режиме `OPS_AUTH_MODE=oms1_jwt` проверяют Bearer по JWKS OMS1. В staging дополнительно действует route-level IP allowlist.
 
@@ -389,7 +397,7 @@ curl.exe -i -X OPTIONS -H "Host: ops.oms.test" -H "Origin: http://ops.oms.test:8
 3. **Одна SecurityPolicy на targetRef.** Envoy Gateway принимает только одну `SecurityPolicy` для конкретного `HTTPRoute`. Политика JWT и политика CORS не могут указывать на один `oms-api`: вторая получит `Accepted=False` с причиной `Conflicted`, и её настройки не применятся. Поэтому для защищённых маршрутов JWT и CORS описаны в `securitypolicy-jwt.yaml`, `securitypolicy-cors.yaml` покрывает `oms-api-anonymous` и `oms-ops`, а staging allowlist добавляется в эти же политики или в отдельную policy только для маршрутов без неё.
 4. **PathType.** Используется `PathPrefix` с поэлементным сравнением: `/v1/people` больше не совпадет с `/v1/peoplefoo`.
 5. **TLS и security headers.** Kind HTTPS listener использует `mkcert` Secret `oms-gateway-tls`. Staging/production используют отдельные Secret из процесса Platform/DevOps. CSP, HSTS и `X-Content-Type-Options` выставляет Gateway на `performer-pwa` через `ResponseHeaderModifier.set`; nginx PWA их не дублирует. CSP в overlay staging/production разрешает `connect-src` только на API host соответствующей среды.
-6. **Staging allowlist.** `SecurityPolicy.authorization` проверяет `principal.clientCIDRs` по client IP, который Envoy определил по цепочке доверенных прокси. По умолчанию это непосредственный peer; для L7 proxy/LB перед Gateway нужен `ClientTrafficPolicy` с `trustedCIDRs`/`numTrustedHops` или Proxy Protocol. Placeholder-диапазоны в overlays не маршрутизируются и закрывают staging до замены на реальные egress-диапазоны.
+6. **Staging allowlist.** `SecurityPolicy.authorization` проверяет `principal.clientCIDRs` по client IP, который Envoy определил по цепочке доверенных прокси. По умолчанию это непосредственный peer; для L7 proxy/LB перед Gateway нужен `ClientTrafficPolicy` с `trustedCIDRs`/`numTrustedHops` или Proxy Protocol. Placeholder-диапазоны в `staging/network-allowlist-config.yaml` не маршрутизируются и закрывают staging до замены на реальные egress-диапазоны; `replacements` в `staging/kustomization.yaml` подставляют их во все три политики из одного источника.
 
 ## Если что-то не поднялось
 
@@ -406,7 +414,7 @@ kubectl describe securitypolicy -n oms oms-api-jwt oms-web-cors oms-staging-netw
 - `Gateway` в состоянии `Waiting for controller` — нет `GatewayClass`;
 - `HTTPRoute` не `Accepted` — маршрут создан в другом namespace, чем `Gateway` (`allowedRoutes.namespaces.from: Same`);
 - listener HTTPS в `ResolvedRefs=False` — отсутствует TLS Secret `oms/oms-gateway-tls` (kind) или `oms-gateway-staging-tls` / `oms-gateway-production-tls` (staging/production);
-- `503` на `pwa.oms.test` — не развёрнут Service `pwa:80` из `PWA-OPS-0001`;
+- `503` на `pwa.oms.test` — не развёрнут Service `pwa:80` из `PWA-OPS-0001` (штатный bootstrap применяет его до Gateway по `K8S_FULL_SETUP.md`, раздел 3.12);
 - `403` на staging — source IP не входит в `clientCIDRs`, placeholder не заменён или Envoy видит адрес прокси вместо клиента (нужна trusted-цепочка `ClientTrafficPolicy`);
 - сервис Envoy остался `LoadBalancer` в kind — не применен `EnvoyProxy` или `Gateway` не ссылается на него в `infrastructure.parametersRef`;
 - дубли security headers — nginx или промежуточный proxy тоже добавляет CSP/HSTS/`X-Content-Type-Options`; в PWA nginx эти заголовки не задаёт, Gateway использует `set`.

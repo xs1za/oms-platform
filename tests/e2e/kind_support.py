@@ -6,8 +6,9 @@ import os
 import subprocess
 import time
 from typing import Any
+from uuid import uuid4
 
-from e2e_support import wait_until
+from e2e_support import request, wait_until
 from tracker import RunTracker
 
 NAMESPACE = os.getenv("OMS5_E2E_KIND_NAMESPACE", "oms")
@@ -15,6 +16,7 @@ NAMESPACE = os.getenv("OMS5_E2E_KIND_NAMESPACE", "oms")
 # suite talks to services directly, so start the port-forwards from README first.
 APP_URL = os.getenv("OMS5_E2E_KIND_APP_URL", "http://127.0.0.1:8005").rstrip("/")
 OMS1_URL = os.getenv("OMS5_E2E_KIND_OMS1_URL", "http://127.0.0.1:8001").rstrip("/")
+OMS2_URL = os.getenv("OMS5_E2E_KIND_OMS2_URL", "http://127.0.0.1:8002").rstrip("/")
 DEPLOYMENT = os.getenv("OMS5_E2E_KIND_DEPLOYMENT", "oms5")
 DB_DEPLOYMENT = os.getenv("OMS5_E2E_KIND_DB_DEPLOYMENT", "oms5-postgres")
 KAFKA_POD = os.getenv("OMS5_E2E_KIND_KAFKA_POD", "kafka-0")
@@ -49,6 +51,41 @@ def secret(name: str, key: str) -> str:
     result = checked_kubectl("get", "secret", name, "-o", "json")
     data = json.loads(result.stdout)["data"]
     return base64.b64decode(data[key]).decode("utf-8")
+
+
+def create_oms2_performer(auth_token: str) -> int:
+    """Create a real OMS2 Person and PerformerProfile for OMS5 booking-state checks."""
+    suffix = uuid4().hex[:8]
+    auth_headers = {"Authorization": f"Bearer {auth_token}"}
+    person = request(
+        "POST",
+        f"{OMS2_URL}/api/v1/people",
+        {
+            "surname": f"KindE2E{suffix}",
+            "firstname": "Performer",
+            "patronymic": "",
+            "gender": "U",
+            "contacts": [],
+        },
+        headers={**auth_headers, "Idempotency-Key": str(uuid4())},
+    )
+    if person.status != 201:
+        raise AssertionError(f"OMS2 person creation failed: {person.status} {person.text}")
+    person_id = int(person.body["person_id"])
+    profile = request(
+        "PUT",
+        f"{OMS2_URL}/api/v1/people/{person_id}/performer-profile",
+        {
+            "profile_status": "active",
+            "engagement_type": "self_employed",
+            "medical_book_status": "food",
+            "change_reason": "Kind E2E setup",
+        },
+        headers={**auth_headers, "Idempotency-Key": str(uuid4())},
+    )
+    if profile.status not in (200, 201):
+        raise AssertionError(f"OMS2 performer profile setup failed: {profile.status} {profile.text}")
+    return person_id
 
 
 def sql(query: str) -> list[str]:
@@ -134,14 +171,15 @@ def kafka(script: str, args: list[str], stdin: str | None = None, timeout: int =
 
 def outbox_rows(assignment_id: str) -> list[dict[str, Any]]:
     rows = sql(
-        "SELECT event_type, person_id, assignment_id, payload::text, published_at, attempts "
-        f"FROM operations_outbox WHERE assignment_id = {sql_literal(assignment_id)} ORDER BY created_at"
+        "SELECT topic, event_type, person_id, assignment_id, payload::text, published_at, attempts "
+        f"FROM operations_outbox WHERE assignment_id = {sql_literal(assignment_id)} ORDER BY created_at, id"
     )
     result = []
     for line in rows:
-        event_type, person_id, assignment_id_value, payload_text, published_at, attempts = line.split("|")
+        topic, event_type, person_id, assignment_id_value, payload_text, published_at, attempts = line.split("|")
         result.append(
             {
+                "topic": topic,
                 "event_type": event_type,
                 "person_id": int(person_id),
                 "assignment_id": assignment_id_value,
@@ -153,12 +191,23 @@ def outbox_rows(assignment_id: str) -> list[dict[str, Any]]:
     return result
 
 
-def wait_published(assignment_id: str, event_type: str, timeout: int = 90) -> dict[str, Any]:
+def wait_published(
+    assignment_id: str,
+    event_type: str,
+    *,
+    topic: str | None = None,
+    timeout: int = 90,
+) -> dict[str, Any]:
     def find() -> dict[str, Any] | None:
-        rows = [row for row in outbox_rows(assignment_id) if row["event_type"] == event_type]
+        rows = [
+            row
+            for row in outbox_rows(assignment_id)
+            if row["event_type"] == event_type and (topic is None or row["topic"] == topic)
+        ]
         return rows[0] if rows and rows[0]["published_at"] else None
 
-    return wait_until(find, timeout=timeout, interval=1, description=f"{event_type} publication")
+    description = f"{event_type} publication" + (f" on {topic}" if topic else "")
+    return wait_until(find, timeout=timeout, interval=1, description=description)
 
 
 def count_campaign_rows(shift_id: str) -> tuple[int, int]:

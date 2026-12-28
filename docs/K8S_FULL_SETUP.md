@@ -15,6 +15,7 @@
 - `OMS3` — сервис отчётов.
 - `OMS4` — сервис уведомлений email.
 - `OMS5` — сервис операционных сущностей: клиент, смена, исполнитель, табель.
+- `PWA` — статическое SPA исполнителя (`pwa/k8s/deployment.yaml`), Service `pwa:80` для Gateway.
 - `Kafka` — локальный single-node Kafka для межсервисных событий.
 - `RabbitMQ` — локальная очередь команд для lightweight workers, retry и DLQ.
 - `MailHog` — локальный SMTP-сервер и web UI для проверки писем OMS4.
@@ -619,10 +620,21 @@ ping mailhog.oms.local
 
 Все имена должны резолвиться в `127.0.0.1`.
 
-### 3.12. Применить Gateway API
+### 3.12. Развернуть PWA и применить Gateway API
+
+Сначала разверните PWA в namespace `oms`: Deployment использует ConfigMap `pwa-config` (`API_BASE_URL=https://api.oms.test`) и публикует Service `pwa:80`.
 
 ```powershell
 kubectl apply -f platform/k8s/namespace.yaml
+kubectl apply -f pwa/k8s/deployment.yaml
+kubectl rollout status deployment/pwa -n oms --timeout=180s
+```
+
+Deployment закрепляет immutable short-SHA тег опубликованного GHCR образа (`ghcr.io/xs1za/oms-pwa:487b384` в текущем manifest). Не используйте плавающий тег `:main`: после публикации нового образа из основной ветки обновите short SHA в `pwa/k8s/deployment.yaml` и примените manifest повторно.
+
+Затем выпустите TLS Secret и примените Gateway:
+
+```powershell
 ./platform/scripts/ensure_kind_gateway_tls.ps1
 kubectl apply -f platform/k8s/gateway/
 kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300s
@@ -634,10 +646,11 @@ kubectl wait -n oms --for=condition=Programmed gateway/oms-gateway --timeout=300
 
 ```powershell
 kubectl get gatewayclass eg
-kubectl -n oms get gateway,httproute,securitypolicy
+kubectl -n oms get deployment,service,gateway,httproute,securitypolicy
+curl.exe -i --resolve pwa.oms.test:443:127.0.0.1 https://pwa.oms.test/healthz
 ```
 
-Ожидаемо: `GatewayClass` `eg` в состоянии `Accepted=True`, `Gateway` `oms-gateway` с `PROGRAMMED=True`, девять HTTPRoute: `oms-api`, `oms-api-anonymous`, `oms-ops`, `oms-ops-health`, `prometheus`, `kafka-ui`, `rabbitmq`, `mailhog`, `performer-pwa`. `performer-pwa` ссылается на Service `pwa:80` из `PWA-OPS-0001` (`pwa/k8s/deployment.yaml`); пока Service не развёрнут, HTTPS listener работает, а маршрут PWA отвечает `503`.
+Ожидаемо: `GatewayClass` `eg` в состоянии `Accepted=True`, `Gateway` `oms-gateway` с `PROGRAMMED=True`, Deployment `pwa` готов, девять HTTPRoute: `oms-api`, `oms-api-anonymous`, `oms-ops`, `oms-ops-health`, `prometheus`, `kafka-ui`, `rabbitmq`, `mailhog`, `performer-pwa`. `performer-pwa` ссылается на Service `pwa:80` из `PWA-OPS-0001` (`pwa/k8s/deployment.yaml`); `https://pwa.oms.test/healthz` возвращает `200`. Если пропустить применение `pwa/k8s/deployment.yaml`, HTTPS listener работает, а маршрут PWA отвечает `503`.
 
 Маршруты заданы в `platform/k8s/gateway/httproutes.yaml`, CORS и JWT — в `securitypolicy-cors.yaml` и `securitypolicy-jwt.yaml`. Устройство Gateway API, HTTPS listener, staging/production overlays и staging allowlist описаны в `platform/docs/GATEWAY_API.md`.
 
@@ -646,7 +659,7 @@ kubectl -n oms get gateway,httproute,securitypolicy
 Развёртывание завершено, когда:
 
 - все Deployment и StatefulSet в namespace `oms` имеют готовые pod-ы;
-- `Gateway` `oms-gateway` имеет `PROGRAMMED=True`;
+- `Gateway` `oms-gateway` имеет `PROGRAMMED=True`, `https://pwa.oms.test/healthz` возвращает `200`;
 - health, liveness и readiness OMS1–OMS5 возвращают `200`;
 - Django admin OMS2 отвечает `302`, статика — `200`;
 - внутренние service secrets попали в OMS3 и OMS5.
@@ -969,7 +982,7 @@ docker exec oms-cluster-control-plane sh -c "mount | grep /mnt/oms-data"
 8. Создать Secrets по разделу 3.8.
 9. Развернуть OMS1–OMS5 по разделу 3.9. Если `.runtime` сохранена и БД уже инициализированы, шаг 3.9.1 пропустите: он сбросит пароль Django admin на `admin`.
 10. Проверить hosts по разделу 3.11; записи сохраняются между пересозданиями кластера.
-11. Применить Gateway по разделу 3.12.
+11. Развернуть PWA и применить Gateway по разделу 3.12.
 12. Выполнить критерии завершения из раздела 3.13.
 13. Запустить Node-RED по разделу 7.2.7 и при необходимости установить панель problem events.
 
@@ -1183,14 +1196,16 @@ kubectl get --raw "/api/v1/namespaces/oms/services/prometheus-server/proxy/api/v
 
 Ожидаемо: readiness возвращает `Prometheus Server is Ready.`, `count(node_memory_MemTotal_bytes)` возвращает `1`, `count(node_cpu_seconds_total)` возвращает непустой result. В Freelens графики Cluster CPU/Memory заполняются в течение 1–2 минут.
 
-#### 7.2.6. Проверить Gateway и health
+#### 7.2.6. Проверить Gateway, PWA и health
 
 ```powershell
 kubectl -n envoy-gateway-system get pods
+kubectl -n oms get deployment/pwa
 kubectl -n oms get gateway,httproute
+curl.exe -i --resolve pwa.oms.test:443:127.0.0.1 https://pwa.oms.test/healthz
 ```
 
-Ожидаемо: `oms-gateway` имеет `PROGRAMMED=True`, все девять HTTPRoute приняты. Health, liveness и readiness OMS1–OMS5 проверяются по `platform/docs/K8S_OPERATIONS.md`, раздел 4.1. Состав pod-ов должен совпадать с разделом 3.9.
+Ожидаемо: `oms-gateway` имеет `PROGRAMMED=True`, все девять HTTPRoute приняты, Deployment `pwa` готов и отвечает `200` на `/healthz`. Health, liveness и readiness OMS1–OMS5 проверяются по `platform/docs/K8S_OPERATIONS.md`, раздел 4.1. Состав pod-ов должен совпадать с разделами 3.9 и 3.12.
 
 #### 7.2.7. Запустить Node-RED
 

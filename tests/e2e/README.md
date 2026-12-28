@@ -18,11 +18,11 @@ Docker (`test_oms5_funnel_outbox_docker.py`):
 - отсутствие фактов для отменённой, незаполненной и авто-закрытой смены;
 - проекция из `people.performer.v1`.
 
-Kind (`test_oms5_funnel_outbox_kind.py`) проверяет то же на развёрнутом стенде через реальные OMS1, OMS5 и Kafka. Kafka читается с offsets, снятых перед тестом, поэтому история топика не влияет на скорость.
+Kind (`test_oms5_funnel_outbox_kind.py`) проверяет то же на развёрнутом стенде через реальные OMS1, OMS2, OMS5 и Kafka. Для сценариев принятия оффера тест создаёт реальные Person и PerformerProfile в OMS2, чтобы OMS5 получил booking-state. Kafka читается с offsets, снятых перед тестом, поэтому история топика не влияет на скорость.
 
 ## Docker
 
-Стенд поднимается в отдельном compose-проекте: PostgreSQL, Kafka, OMS5, publisher и заглушка OMS1. Порты выбираются свободные, образ получает уникальный тег, после теста контейнеры, volume и образ удаляются.
+Стенд поднимается в отдельном compose-проекте: PostgreSQL, Kafka, OMS5, publisher и заглушки OMS1 и OMS2. Заглушка OMS1 выдаёт пользовательский и сервисный токены, заглушка OMS2 отвечает на `booking-state` разрешением на бронирование. События смены и funnel-факты в outbox различаются по topic, поэтому проверки публикации и ретраев идут по `operations.performer.v1`. Порты выбираются свободные, образ получает уникальный тег, после теста контейнеры, volume и образ удаляются.
 
 ```powershell
 $env:OMS5_E2E_DOCKER = "1"
@@ -42,11 +42,12 @@ kubectl -n oms rollout restart deploy/oms5
 kubectl -n oms rollout status deploy/oms5
 ```
 
-Тест обращается к OMS5 и OMS1 напрямую через port-forward: внутренние маршруты и `/auth/verify` не публикуются через Gateway. Запустите в отдельных терминалах и оставьте открытыми:
+Тест обращается к OMS5, OMS1 и OMS2 напрямую через port-forward: внутренние маршруты и `/auth/verify` не публикуются через Gateway. Запустите в отдельных терминалах и оставьте открытыми:
 
 ```powershell
 kubectl -n oms port-forward svc/oms5 8005:80
 kubectl -n oms port-forward svc/oms1 8001:80
+kubectl -n oms port-forward svc/oms2 8002:80
 ```
 
 Перед запуском проверьте Secret. В `oms5-secret` должны быть ключи `OMS2_SERVICE_SECRET` и `OMS5_INTERNAL_SERVICE_SECRET`, в `oms3-secret` — `OMS5_INTERNAL_SERVICE_SECRET`. Раздел 3.8 `platform/docs/K8S_FULL_SETUP.md` создает их при развертывании.
@@ -61,13 +62,14 @@ python -m pytest platform/tests/e2e/test_oms5_funnel_outbox_kind.py -v
 
 Пароль не хранится в репозитории. Без `OMS5_E2E_KIND_OPERATOR_PASSWORD` тест пропускается.
 
-Тест создаёт собственные `clients`, `performers`, `shifts`, `offers` и `assignments`. После каждого теста удаляются созданные строки, включая `operations_outbox`, inbox и состояние consumer-а. Запускать только на dev-стенде.
+Тест создаёт собственные `clients`, `performers`, `shifts`, `offers` и `assignments`, а для сценариев принятия оффера также Person и PerformerProfile в OMS2. После каждого теста удаляются созданные строки OMS5, включая `operations_outbox`, inbox и состояние consumer-а; созданные в OMS2 Person и PerformerProfile остаются на dev-стенде. Запускать только на dev-стенде.
 
-Если локальные порты `8005` или `8001` заняты, задайте адреса явно:
+Если локальные порты `8005`, `8001` или `8002` заняты, задайте адреса явно:
 
 ```powershell
 $env:OMS5_E2E_KIND_APP_URL = "http://127.0.0.1:<порт OMS5>"
 $env:OMS5_E2E_KIND_OMS1_URL = "http://127.0.0.1:<порт OMS1>"
+$env:OMS5_E2E_KIND_OMS2_URL = "http://127.0.0.1:<порт OMS2>"
 ```
 
 ## Переменные
@@ -79,6 +81,7 @@ $env:OMS5_E2E_KIND_OMS1_URL = "http://127.0.0.1:<порт OMS1>"
 | `OMS5_E2E_KIND_NAMESPACE` | Namespace стенда | `oms` |
 | `OMS5_E2E_KIND_APP_URL` | База OMS5 через port-forward | `http://127.0.0.1:8005` |
 | `OMS5_E2E_KIND_OMS1_URL` | База OMS1 через port-forward | `http://127.0.0.1:8001` |
+| `OMS5_E2E_KIND_OMS2_URL` | База OMS2 через port-forward | `http://127.0.0.1:8002` |
 | `OMS5_E2E_KIND_DEPLOYMENT` | Deployment OMS5 | `oms5` |
 | `OMS5_E2E_KIND_DB_DEPLOYMENT` | Deployment PostgreSQL OMS5 | `oms5-postgres` |
 | `OMS5_E2E_KIND_KAFKA_POD` | Pod Kafka | `kafka-0` |

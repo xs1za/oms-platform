@@ -54,18 +54,24 @@ spec:
         - name: redis
           image: redis:7.4.2-alpine
           imagePullPolicy: IfNotPresent
-          command: ["redis-server"]
+          # Пароль не передаётся аргументом redis-server: startup script
+          # создаёт временный конфиг с правами 0600 из env Secret и передаёт
+          # redis-server только путь к файлу.
+          command:
+            - sh
+            - -ec
           args:
-            - --appendonly
-            - "no"
-            - --save
-            - ""
-            - --requirepass
-            - $(REDIS_PASSWORD)
-            - --maxmemory
-            - 384mb
-            - --maxmemory-policy
-            - noeviction
+            - |
+              umask 077
+              [ -n "$REDIS_PASSWORD" ] || { echo "REDIS_PASSWORD is empty" >&2; exit 1; }
+              test "$(printf '%s' "$REDIS_PASSWORD" | wc -l | tr -d ' ')" -eq 0
+              escaped_password=$(printf '%s' "$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
+              {
+                printf '%s\n' 'appendonly no' 'save ""' 'maxmemory 384mb' 'maxmemory-policy noeviction'
+                printf 'requirepass "%s"\n' "$escaped_password"
+              } > /tmp/redis.conf
+              unset REDIS_PASSWORD escaped_password
+              exec redis-server /tmp/redis.conf
           env:
             - name: REDIS_PASSWORD
               valueFrom:

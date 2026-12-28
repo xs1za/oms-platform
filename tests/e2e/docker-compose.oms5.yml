@@ -2,6 +2,7 @@ x-oms5-environment: &oms5-environment
   DATABASE_URL: postgresql://oms5:oms5@postgres:5432/oms5
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   OMS1_AUTH_BASE_URL: http://fake-oms1:8080
+  OMS2_INTERNAL_BASE_URL: http://fake-oms2:8080
   OMS2_SERVICE_SECRET: ${OMS5_E2E_SERVICE_TOKEN:?OMS5_E2E_SERVICE_TOKEN is required}
   OMS5_INTERNAL_SERVICE_SECRET: ${OMS5_E2E_INTERNAL_TOKEN:?OMS5_E2E_INTERNAL_TOKEN is required}
   FUNNEL_OUTBOX_BATCH_SIZE: "100"
@@ -73,6 +74,23 @@ services:
       timeout: 3s
       retries: 30
 
+  fake-oms2:
+    <<: *oms5-image
+    volumes:
+      - ./support/fake_oms2.py:/app/fake_oms2.py:ro
+    command: ["python", "/app/fake_oms2.py"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   oms5:
     <<: *oms5-image
     environment:
@@ -87,6 +105,8 @@ services:
       kafka:
         condition: service_healthy
       fake-oms1:
+        condition: service_healthy
+      fake-oms2:
         condition: service_healthy
     healthcheck:
       test:
@@ -112,4 +132,8 @@ services:
       postgres:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      fake-oms1:
+        condition: service_healthy
+      fake-oms2:
         condition: service_healthy
